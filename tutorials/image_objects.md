@@ -5,10 +5,24 @@ An `ANTsImage` combines pixel values with a voxel grid and physical geometry:
 each voxel, such as three displacement components or several tissue
 probabilities. They are separate from the image dimensions.
 
-ANTsPy uses a fixed layout for each array interface. There is no image-level
-`channels_first` setting, and `merge_channels()` and `numpy()` do not accept a
-`channels_first` argument. Use NumPy axis operations when another library needs
-a different layout.
+Run the examples below in order. They use this small scalar image with
+non-default physical geometry:
+
+```python
+import ants
+import numpy as np
+
+data = np.arange(4 * 5 * 6, dtype=np.float32).reshape(4, 5, 6)
+image = ants.from_numpy(
+    data,
+    origin=(10, 20, 30),
+    spacing=(1, 1.5, 2),
+    direction=np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]]),
+)
+```
+
+The export sections additionally require NiBabel, SimpleITK, or PyTorch for
+their respective examples.
 
 ## Dimensions, components, and physical coordinates
 
@@ -23,10 +37,8 @@ positive world coordinates point left, posterior, and superior. For voxel index
 `(i, j, k)`, the physical position is:
 
 ```python
-import numpy as np
-
 i, j, k = 1, 2, 3
-point = np.asarray(image.origin) + image.direction @ (
+point_from_matrix = np.asarray(image.origin) + image.direction @ (
     np.asarray(image.spacing) * np.array([i, j, k])
 )
 ```
@@ -35,10 +47,8 @@ Use ANTsPy's conversion functions to perform this calculation without applying
 the matrix yourself:
 
 ```python
-import ants
-
-# Given a scalar 3D ANTsImage named image:
 point = ants.transform_index_to_physical_point(image, (1, 2, 3))
+np.testing.assert_allclose(point, point_from_matrix)  # (7, 21, 36)
 index = ants.transform_physical_point_to_index(image, point)
 np.testing.assert_allclose(index, (1, 2, 3))
 ```
@@ -79,12 +89,6 @@ axes to `(T, Z, Y, X)`. A multicomponent 4D image's `numpy()` array has shape
 Scalar images support integer and slice indexing in voxel-grid order:
 
 ```python
-import ants
-import numpy as np
-
-data = np.arange(4 * 5 * 6, dtype=np.float32).reshape(4, 5, 6)
-image = ants.from_numpy(data)
-
 voxel = image[1, 2, 3]       # same value as data[1, 2, 3]
 plane = image[:, :, 2]      # a 2D ANTsImage
 region = image[1:3, 1:4, :] # a 3D ANTsImage
@@ -113,7 +117,7 @@ NumPy's full negative-index behavior.
 
 For multicomponent images, spatial subvolume reads such as
 `vector_image[1:3, 1:4, :]` operate on every component. There is no extra
-component index in ANTsImage bracket syntax. Use `split_channels()` to obtain
+component index in ANTsImage bracket reads. Use `split_channels()` to obtain
 scalar images or index the channels-last NumPy array to select individual
 components or voxels. Spatial assignment applies to every component:
 `vector_image[1:3, 1:4, :] = 0`. A scalar ANTsImage mask can also select voxels
@@ -141,7 +145,10 @@ same channels-last layout as `numpy()`:
 
 ```python
 vector_data = np.stack([data, data + 1000, data + 2000], axis=-1)
-vector_image = ants.from_numpy(vector_data, has_components=True)
+vector_image = ants.from_numpy(
+    vector_data, has_components=True,
+    origin=image.origin, spacing=image.spacing, direction=image.direction,
+)
 
 array = vector_image.numpy()  # (4, 5, 6, 3)
 view = vector_image.view()    # (4, 5, 6, 3)
@@ -163,9 +170,11 @@ has a separate buffer-lifetime issue: convert explicitly and retain the vector
 image before exporting with either method:
 
 ```python
-# Given an RGB ANTsImage named rgb_image:
+rgb_data = np.arange(4 * 5 * 3, dtype=np.uint8).reshape(4, 5, 3)
+rgb_image = ants.from_numpy(rgb_data, is_rgb=True)
 rgb_vector = rgb_image.rgb_to_vector()
 rgb_array = rgb_vector.numpy()
+np.testing.assert_array_equal(rgb_array, rgb_data)
 ```
 
 ### Changes to indexing in ANTsPy 0.7.0
@@ -176,7 +185,7 @@ requires a different layout.
 
 Code written for the previous components-first `view()` layout must update its
 component indexing. To obtain that earlier array order explicitly, use
-`np.moveaxis(image.view(), -1, 0)`.
+`np.moveaxis(vector_image.view(), -1, 0)`.
 
 
 ## Merging and splitting components
