@@ -1202,13 +1202,14 @@ class TestRandom(unittest.TestCase):
         s64 = ants.kmeans_segmentation( r64, 3 )['segmentation']
         stats = ants.hausdorff_distance(s16, s64)
 
-    def test_channels_first(self):
-        image = ants.image_read(ants.get_ants_data('r16'))
-        image2 = ants.image_read(ants.get_ants_data('r16'))
-        img3 = ants.merge_channels([image,image2])
-        img4 = ants.merge_channels([image,image2], channels_first=True)
-        self.assertTrue(np.allclose(img3.numpy()[:,:,0], img4.numpy()[0,:,:]))
-        self.assertTrue(np.allclose(img3.numpy()[:,:,1], img4.numpy()[1,:,:]))
+    def test_channel_order(self):
+        data = np.arange(30, dtype=np.float32).reshape(5, 6)
+        images = [ants.from_numpy(data), ants.from_numpy(data + 100)]
+        merged = ants.merge_channels(images)
+        nptest.assert_array_equal(merged.numpy(), np.stack([data, data + 100], axis=-1))
+        nptest.assert_array_equal(merged.view(), np.stack([data, data + 100], axis=-1))
+        for actual, expected in zip(ants.split_channels(merged), images):
+            nptest.assert_array_equal(actual.numpy(), expected.numpy())
 
     def test_polar_decomposition(self):
         # Helper functions for creating known matrices

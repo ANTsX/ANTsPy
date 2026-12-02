@@ -46,7 +46,6 @@ class ANTsImage(object):
 
         """
         self.pointer = pointer
-        self.channels_first = False
         self._array = None
 
     @property
@@ -212,9 +211,15 @@ class ANTsImage(object):
 
     def view(self, single_components=False):
         """
-        Geet a numpy array providing direct, shared access to the image data.
+        Get a numpy array providing direct, shared access to the image data.
         IMPORTANT: If you alter the view, then the underlying image data
         will also be altered.
+
+        Spatial axes follow image.shape. Multicomponent images have components
+        last: (X, Y, Z, C) for a 3D image, matching numpy(). Scalar images have
+        shape (X, Y, Z), or (X, Y, Z, 1) when single_components is True.
+        Keep the image alive while using the view. For RGB images, convert
+        with rgb_to_vector() and retain that vector image before taking a view.
 
         Arguments
         ---------
@@ -235,12 +240,19 @@ class ANTsImage(object):
         if img.has_components or (single_components == True):
             shape = list(shape) + [img.components]
         memview = get_lib_fn('toNumpy')(img.pointer)
-        return np.asarray(memview).view(dtype = dtype).reshape(shape).view(np.ndarray).T
+        array = np.asarray(memview).view(dtype = dtype).reshape(shape).view(np.ndarray).T
+        if img.has_components or (single_components == True):
+            array = np.moveaxis(array, 0, -1)
+        return array
 
     def numpy(self, single_components=False):
         """
         Get a numpy array copy representing the underlying image data. Altering
         this ndarray will have NO effect on the underlying image data.
+
+        Spatial axes follow image.shape. Multicomponent images always have
+        components last: (X, Y, Z, C) for a 3D image. Scalar images have shape
+        (X, Y, Z), or (X, Y, Z, 1) when single_components is True.
 
         Arguments
         ---------
@@ -252,11 +264,7 @@ class ANTsImage(object):
         -------
         ndarray
         """
-        array = np.array(self.view(single_components=single_components), copy=True, dtype=self.dtype)
-        if self.has_components or (single_components == True):
-            if not self.channels_first:
-                array = np.rollaxis(array, 0, self.dimension+1)
-        return array
+        return np.array(self.view(single_components=single_components), copy=True, dtype=self.dtype)
 
     def astype(self, dtype):
         """
