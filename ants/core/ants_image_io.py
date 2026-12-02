@@ -96,7 +96,8 @@ def from_numpy(data, origin=None, spacing=None, direction=None, has_components=F
         image direction
 
     has_components : boolean
-        whether the image has vector components.
+        whether the image has vector components. If True, data must have
+        components on its last axis, after all spatial axes.
 
     is_rgb : boolean
         whether the data is RGB. This implies has_components=True. Returned images always have type 'unsigned char'.
@@ -573,7 +574,7 @@ def clone(image, pixeltype=None):
     if image.has_components and (not image.is_rgb):
         comp_imgs = ants.split_channels(image)
         comp_imgs_cloned = [comp_img.clone(pixeltype) for comp_img in comp_imgs]
-        return ants.merge_channels(comp_imgs_cloned, channels_first=image.channels_first)
+        return ants.merge_channels(comp_imgs_cloned)
     else:
         p1_short = _short_ptype(image.pixeltype)
         p2_short = _short_ptype(pixeltype)
@@ -596,7 +597,7 @@ def new_image_like(image, data):
     data : ndarray or py::capsule
         New array or pointer for the image.
         It must have the same shape as the current
-        image data.
+        image's numpy() array, with components last for multicomponent images.
 
     Returns
     -------

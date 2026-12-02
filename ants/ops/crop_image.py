@@ -42,8 +42,7 @@ def crop_image(image, label_image=None, label=1):
     >>> cropped = ants.crop_image(fi, fi, 100 )
     """
     if image.has_components:
-        return ants.merge_channels([crop_image(img, label_image, label) for img in ants.split_channels(image)],
-                                   channels_first=image.channels_first)
+        return ants.merge_channels([crop_image(img, label_image, label) for img in ants.split_channels(image)])
         
     inpixeltype = image.pixeltype
     ndim = image.dimension
@@ -95,8 +94,7 @@ def crop_indices(image, lowerind, upperind):
     >>> decropped = ants.decrop_image( cropped, fi )
     """
     if image.has_components:
-        return ants.merge_channels([crop_indices(img, lowerind, upperind) for img in ants.split_channels(image)],
-                                   channels_first=image.channels_first)
+        return ants.merge_channels([crop_indices(img, lowerind, upperind) for img in ants.split_channels(image)])
         
     inpixeltype = 'float'
     if image.pixeltype != 'float':
