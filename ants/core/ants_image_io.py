@@ -20,7 +20,7 @@ import json
 import numpy as np
 
 import ants
-from ants.internal import get_lib_fn
+from ants.internal import get_lib_fn, is_real_scalar
 from ants.decorators import image_method
 from ._pixel_types import (
     _get_best_supported_dtype,
@@ -223,9 +223,9 @@ def make_image(
         number of voxel values in ``voxval`` should match the number of positive voxels in the mask. If a tuple, the number of
         voxel values in ``voxval`` should match the product of the dimensions in the tuple.
 
-    voxval : scalar
-        input image value. Either a scalar (single value) to be placed in all voxels, or a vector of with length matching the
-        number of voxels required by the shape argument.
+    voxval : scalar/list/ndarray
+        input image value. Either a scalar (single value) to be placed in all voxels, or a vector of length matching the
+        number of voxels required by the shape argument. If an ndarray is provided, it will be flattened to a vector.
 
     spacing : tuple/list
         image spatial resolution.
@@ -247,31 +247,47 @@ def make_image(
     ANTsImage
     """
     if ants.is_image(shape):
-        img = shape.clone()
+        img = shape.clone(pixeltype)
         sel = shape > 0
-        if voxval.ndim > 1:
-            voxval = voxval.flatten()
-        if (len(voxval) == int((sel > 0).sum())) or (len(voxval) == 0):
+        if is_real_scalar(voxval):
             img[sel] = voxval
+        elif isinstance(voxval, (tuple, list, np.ndarray)):
+            if isinstance(voxval, np.ndarray) and voxval.ndim > 1:
+                voxval = voxval.flatten()
+            if len(voxval) == int(sel.sum()) or len(voxval) == 1:
+                img[sel] = voxval
+            else:
+                raise ValueError(
+                    "Num given voxels %i not same as num positive values %i in `shape`"
+                    % (len(voxval), int((sel > 0).sum()))
+                )
         else:
-            raise ValueError(
-                "Num given voxels %i not same as num positive values %i in `shape`"
-                % (len(voxval), int((sel > 0).sum()))
-            )
+            raise ValueError("voxval must be a scalar or a vector of length matching the number of positive voxels in mask")
         return img
     else:
-        if isinstance(voxval, (tuple, list, np.ndarray)):
-            array = np.asarray(voxval).astype("float32").reshape(shape)
+        if pixeltype in _supported_ptypes:
+            dtype = _itk_to_npy_map.get(pixeltype)
+        elif pixeltype in _supported_dtypes:
+            dtype = pixeltype
         else:
-            array = np.full(shape, voxval, dtype="float32")
+            raise ValueError("Pixel type %s not supported. Supported types are %s" % (pixeltype, _supported_ptypes))
+
+        if isinstance(voxval, (tuple, list, np.ndarray)):
+            array = np.asarray(voxval).astype(dtype).reshape(shape)
+        elif is_real_scalar(voxval):
+            array = np.full(shape, voxval, dtype=dtype)
+        else:
+            raise ValueError("voxval must be a scalar or a vector of length matching the number of voxels in shape")
+
         image = from_numpy(
             array,
             origin=origin,
             spacing=spacing,
             direction=direction,
             has_components=has_components,
+            pixeltype=pixeltype,
         )
-        return image.clone(pixeltype)
+        return image
 
 
 def image_header_info(filename):
