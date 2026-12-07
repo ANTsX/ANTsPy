@@ -120,13 +120,29 @@ Use `image.numpy()` for advanced indexing, strided or reversed slices, and
 NumPy's full negative-index behavior.
 
 For multicomponent images, spatial subvolume reads such as
-`vector_image[1:3, 1:4, :]` operate on every component. There is no extra
+`vector_image[1:3, 1:4, :]` operate on every component. Reads with at least
+two spatial dimensions remaining return a multicomponent ANTsImage. Voxel
+and line reads return independent NumPy arrays with components last:
+
+```python
+voxel = vector_image[1, 2, 3]  # shape (components,)
+line = vector_image[1, 2, :]   # shape (Z, components)
+plane = vector_image[:, :, 2] # a 2D multicomponent ANTsImage
+```
+
+The component axis is retained even for single-component vector images.
+There is no extra
 component index in ANTsImage bracket reads. Use `split_channels()` to obtain
 scalar images or index the channels-last NumPy array to select individual
-components or voxels. Spatial assignment applies to every component:
+components. Spatial assignment applies to every component:
 `vector_image[1:3, 1:4, :] = 0`. A scalar ANTsImage mask can also select voxels
-for assignment across all components. To edit individual components in place,
-use the channels-last shared array returned by `view()`.
+across all components: `vector_image[mask]` returns an independent NumPy array
+with shape `(selected_voxels, components)`. The component axis is retained for
+single-component vector images, and an empty selection has shape `(0, components)`.
+The mask must occupy the same physical space as the image. Mask assignment,
+such as `vector_image[mask] = values`, writes all components of the selected voxels.
+To edit individual components in place, use the channels-last shared array returned by
+`view()`.
 
 ## NumPy copies and shared views
 

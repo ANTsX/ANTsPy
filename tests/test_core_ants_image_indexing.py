@@ -104,6 +104,97 @@ class TestClass_AntsImageIndexing(unittest.TestCase):
             expected[data > 10] = -1
             nptest.assert_array_equal(img.numpy(), expected)
 
+    def test_vector_image_mask_selection(self):
+        pixeltypes = (('unsigned char', 'uint8'), ('unsigned int', 'uint32'),
+                      ('float', 'float32'), ('double', 'float64'))
+        for shape in ((3, 4), (3, 4, 5), (3, 4, 5, 2)):
+            for components in (1, 3):
+                for pixeltype, dtype in pixeltypes:
+                    data = np.arange(np.prod(shape) * components).reshape(shape + (components,))
+                    data = (data + 0.25).astype(dtype)
+                    direction = np.eye(len(shape))
+                    direction[:2, :2] = [[0, -1], [1, 0]]
+                    img = ants.from_numpy(data, has_components=True, pixeltype=pixeltype,
+                                          origin=tuple(range(len(shape))),
+                                          spacing=tuple(1 + i / 2 for i in range(len(shape))),
+                                          direction=direction)
+                    for selection in ('none', 'all', 'mixed'):
+                        if selection == 'none':
+                            mask_data = np.zeros(shape, dtype=np.float32)
+                        elif selection == 'all':
+                            mask_data = np.ones(shape, dtype=np.float32)
+                        else:
+                            mask_data = (np.arange(np.prod(shape)).reshape(shape) % 3 - 1).astype('float32')
+                        mask = ants.from_numpy(mask_data, origin=img.origin,
+                                               spacing=img.spacing, direction=img.direction)
+                        with self.subTest(shape=shape, components=components,
+                                          pixeltype=pixeltype, selection=selection):
+                            selected = img[mask]
+                            expected = data[mask_data != 0]
+                            self.assertIsInstance(selected, np.ndarray)
+                            self.assertEqual(selected.shape, (int(np.count_nonzero(mask_data)), components))
+                            self.assertEqual(selected.dtype, data.dtype)
+                            nptest.assert_array_equal(selected, expected)
+                            nptest.assert_array_equal(img[mask > 0], data[mask_data > 0])
+                            selected[...] = 0
+                            nptest.assert_array_equal(img.numpy(), data)
+
+    def test_vector_image_voxel_and_line_selection(self):
+        pixeltypes = (('unsigned char', 'uint8'), ('unsigned int', 'uint32'),
+                      ('float', 'float32'), ('double', 'float64'))
+        for shape in ((3, 4), (3, 4, 5), (3, 4, 5, 2)):
+            for components in (1, 3):
+                for pixeltype, dtype in pixeltypes:
+                    data = np.arange(np.prod(shape) * components).reshape(shape + (components,))
+                    data = (data + 0.25).astype(dtype)
+                    img = ants.from_numpy(data, has_components=True, pixeltype=pixeltype)
+                    indices = [tuple(np.int64(1) for _ in shape)]
+                    for axis in range(len(shape)):
+                        idx = [1] * len(shape)
+                        idx[axis] = slice(1, None)
+                        indices.append(tuple(idx))
+                    # An omitted final spatial index is a full slice.
+                    indices.append((1,) * (len(shape) - 1))
+                    for idx in indices:
+                        with self.subTest(shape=shape, components=components,
+                                          pixeltype=pixeltype, idx=idx):
+                            selected = img[idx]
+                            expected = data[idx]
+                            self.assertIsInstance(selected, np.ndarray)
+                            self.assertEqual(selected.shape, expected.shape)
+                            self.assertEqual(selected.dtype, data.dtype)
+                            nptest.assert_array_equal(selected, expected)
+                            selected[...] = 0
+                            nptest.assert_array_equal(img.numpy(), data)
+
+    def test_vector_image_mask_requires_consistent_geometry(self):
+        for shape in ((3, 4), (3, 4, 5)):
+            img = ants.from_numpy(np.ones(shape + (2,), dtype='float32'), has_components=True)
+            for mismatch in ('origin', 'spacing', 'direction'):
+                mask = ants.make_image(shape, 1)
+                if mismatch == 'origin':
+                    mask.set_origin([1] * len(shape))
+                elif mismatch == 'spacing':
+                    mask.set_spacing([2] * len(shape))
+                else:
+                    direction = np.eye(len(shape))
+                    direction[0, 0] = -1
+                    mask.set_direction(direction)
+                with self.subTest(shape=shape, mismatch=mismatch):
+                    with self.assertRaisesRegex(ValueError, 'physical space'):
+                        img[mask]
+
+    def test_vector_image_mask_selection_and_assignment(self):
+        for components in (1, 3):
+            data = np.arange(3 * 4 * 5 * components, dtype=np.float32).reshape(3, 4, 5, components)
+            img = ants.from_numpy(data.copy(), has_components=True)
+            mask_data = np.indices((3, 4, 5))[0] == 1
+            mask = ants.from_numpy(mask_data)
+            img[mask] = img[mask] + 100
+            data[mask_data] += 100
+            with self.subTest(components=components):
+                nptest.assert_array_equal(img.numpy(), data)
+
     def test_unsupported_slice_steps(self):
         for shape in ((4, 5), (4, 5, 6), (4, 5, 6, 3)):
             img = ants.from_numpy(np.zeros(shape, dtype=np.float32))

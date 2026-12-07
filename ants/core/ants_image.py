@@ -519,16 +519,29 @@ class ANTsImage(object):
         the axis. Only steps of None or 1 are supported. Empty slices and
         bounds outside the image raise an error rather than being clipped.
         Use numpy() for the full NumPy indexing behavior.
-        """
-        if self.has_components:
-            return ants.merge_channels([
-                img[idx] for img in ants.split_channels(self)
-            ])
 
+        Spatial indexing of vector images selects every component. With
+        fewer than two spatial dimensions remaining, the result is an
+        independent NumPy array with components last: (components,) for a
+        voxel or (selected_voxels, components) for a line. Otherwise the
+        result is a multicomponent ANTsImage.
+
+        A scalar ANTsImage mask selects voxels into a NumPy array. For vector
+        images, the result has shape (selected_voxels, components), including
+        when there is only one component or no voxels are selected.
+        """
         if isinstance(idx, ANTsImage):
             if not ants.image_physical_space_consistency(self, idx):
                 raise ValueError('images do not occupy same physical space')
             return self.numpy().__getitem__(idx.numpy().astype('bool'))
+
+        if self.has_components:
+            selected = [
+                img[idx] for img in ants.split_channels(self)
+            ]
+            if isinstance(selected[0], ANTsImage):
+                return ants.merge_channels(selected)
+            return np.stack(selected, axis=-1)
 
         # convert idx to tuple if it is not, eg im[10] or im[10:20]
         if not isinstance(idx, tuple):
