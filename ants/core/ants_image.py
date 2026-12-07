@@ -48,6 +48,15 @@ class ANTsImage(object):
         self.pointer = pointer
         self._array = None
 
+    def __setattr__(self, name, value):
+        if name == "channels_first":
+            raise AttributeError(
+                "ANTsImage.channels_first has been removed. Image arrays use "
+                "channels-last ordering. Use np.moveaxis(image.numpy(), -1, 0) "
+                "to export a channels-first array."
+            )
+        super().__setattr__(name, value)
+
     @property
     def _libsuffix(self):
         return str(type(self.pointer)).split('AntsImage')[-1].split("'")[0]

@@ -142,6 +142,16 @@ def test_channel_order_through_reconstruction_and_io(tmp_path):
     assert_same_image(ants.image_read(path), image)
 
 
+@pytest.mark.parametrize("value", [False, True])
+def test_removed_channel_layout_attribute_assignment(value):
+    image, data = vector_image()
+    with pytest.raises(AttributeError, match="channels_first has been removed"):
+        image.channels_first = value
+    assert not hasattr(image, "channels_first")
+    npt.assert_array_equal(image.view(), data)
+    npt.assert_array_equal(image.numpy(), data)
+
+
 def test_removed_channel_layout_arguments():
     image = ants.from_numpy(np.zeros((4, 5), dtype=np.float32))
     with pytest.raises(TypeError, match="channels_first"):
