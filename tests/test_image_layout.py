@@ -50,6 +50,40 @@ def test_vector_array_layout_and_memory(shape, components):
     npt.assert_array_equal(image.numpy(), data)
 
 
+@pytest.mark.parametrize("shape", [(4, 5), (4, 5, 6)])
+def test_rgb_array_layout_and_memory(shape):
+    data = np.arange(np.prod(shape) * 3, dtype=np.uint8).reshape(shape + (3,))
+    image = ants.from_numpy(data, is_rgb=True)
+    view = image.view()
+    assert view.shape == data.shape
+    assert view.dtype == data.dtype
+    npt.assert_array_equal(view, data)
+    npt.assert_array_equal(image.view(True), data)
+    assert np.shares_memory(view, image.view())
+
+    # numpy() must make a stable, independent copy of the RGB buffer.
+    exported = image.numpy()
+    npt.assert_array_equal(exported, data)
+    npt.assert_array_equal(image.numpy(True), data)
+    assert not np.shares_memory(exported, view)
+    exported[...] = 255
+    npt.assert_array_equal(image.rgb_to_vector().numpy(), data)
+
+    # Read through a separate conversion to verify writes reach the RGB image.
+    voxel = (1,) * len(shape)
+    view[voxel] = [7, 11, 19]
+    data[voxel] = [7, 11, 19]
+    npt.assert_array_equal(image.rgb_to_vector().numpy(), data)
+    image[voxel] = [23, 29, 31]
+    data[voxel] = [23, 29, 31]
+    npt.assert_array_equal(view, data)
+    npt.assert_array_equal(image.numpy(), data)
+
+    # The exported copy remains valid after the image and its views are gone.
+    del image, view
+    npt.assert_array_equal(exported, np.full(data.shape, 255, dtype=np.uint8))
+
+
 def test_scalar_array_layout_and_mask_indexing():
     data = np.arange(120, dtype=np.float32).reshape(4, 5, 6)
     image = ants.from_numpy(data)

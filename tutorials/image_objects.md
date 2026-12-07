@@ -165,16 +165,18 @@ For scalar images, `single_components=True` adds a singleton component axis:
 both `numpy(single_components=True)` and `view(single_components=True)` give
 `(X, Y, Z, 1)`.
 
-Keep the owning image alive while using a shared view. RGB conversion currently
-has a separate buffer-lifetime issue: convert explicitly and retain the vector
-image before exporting with either method:
+Keep the owning image alive while using a shared view. RGB images use the same
+contract: `view()` shares the original RGB pixels and `numpy()` returns an
+independent copy, both with the three components last:
 
 ```python
 rgb_data = np.arange(4 * 5 * 3, dtype=np.uint8).reshape(4, 5, 3)
 rgb_image = ants.from_numpy(rgb_data, is_rgb=True)
-rgb_vector = rgb_image.rgb_to_vector()
-rgb_array = rgb_vector.numpy()
+rgb_array = rgb_image.numpy()
 np.testing.assert_array_equal(rgb_array, rgb_data)
+rgb_view = rgb_image.view()
+rgb_view[1, 2] = [255, 0, 0]  # changes the RGB image
+np.testing.assert_array_equal(rgb_image.numpy()[1, 2], [255, 0, 0])
 ```
 
 ### Changes to indexing in ANTsPy 0.7.0
