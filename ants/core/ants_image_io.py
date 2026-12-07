@@ -240,7 +240,8 @@ def make_image(
         whether there are components per pixel or not.
 
     pixeltype : str
-        a supported pixel type for ANTsImage.
+        a supported pixel type for ANTsImage, used if shape is a tuple. If shape is an ANTsImage, the pixel type of the output
+        image will be the same as that of the input image.
 
     Returns
     -------
@@ -265,20 +266,35 @@ def make_image(
             raise ValueError("voxval must be a scalar or a vector of length matching the number of positive voxels in mask")
         return img
     else:
+<<<<<<< Updated upstream
         if isinstance(voxval, (tuple, list, np.ndarray)):
             array = np.asarray(voxval).astype("float32").reshape(shape)
         elif is_real_scalar(voxval):
             array = np.full(shape, voxval, dtype="float32")
         else:
             raise ValueError("voxval must be a scalar or a vector of length matching the number of voxels in shape")
+=======
+        if pixeltype in _supported_ptypes:
+            dtype = _itk_to_npy_map.get(pixeltype)
+        elif pixeltype in _supported_dtypes:
+            dtype = pixeltype
+        else:
+            raise ValueError("Pixel type %s not supported. Supported types are %s" % (pixeltype, _supported_ptypes))
+
+        if isinstance(voxval, (tuple, list, np.ndarray)):
+            array = np.asarray(voxval).astype(dtype).reshape(shape)
+        else:
+            array = np.full(shape, voxval, dtype=dtype)
+>>>>>>> Stashed changes
         image = from_numpy(
             array,
             origin=origin,
             spacing=spacing,
             direction=direction,
             has_components=has_components,
+            pixeltype=pixeltype,
         )
-        return image.clone(pixeltype)
+        return image
 
 
 def image_header_info(filename):
