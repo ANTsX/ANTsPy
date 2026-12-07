@@ -122,18 +122,19 @@ def to_sitk(ants_image: ants.ANTsImage) -> "SimpleITK.Image":
         raise ValueError(f"Unsupported ANTsPy image dimension: {ants_image.dimension}")
 
     data = ants_image.view()
-    shape = ants_image.shape
     components = ants_image.components
 
     is_vector = components > 1
 
-    # Reshape for SimpleITK
+    # Reverse spatial axes for SimpleITK while keeping components last.
+    spatial_axes = tuple(reversed(range(ants_image.dimension)))
     if is_vector:
-        # data shape (x,y,z,components) -> sitk expects (z,y,x,components)
-        array = data.ravel(order="F").reshape(shape[::-1] + (components,))
+        array = data.transpose(spatial_axes + (ants_image.dimension,))
     else:
-        # data shape (x,y,z) -> sitk expects (z,y,x)
-        array = data.ravel(order="F").reshape(shape[::-1])
+        # Preserve scalar export for one-component vector images.
+        if ants_image.has_components:
+            data = data[..., 0]
+        array = data.transpose(spatial_axes)
 
     sitk_img = sitk.GetImageFromArray(array, isVector=is_vector)
 

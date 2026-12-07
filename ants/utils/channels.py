@@ -1,5 +1,5 @@
 
- 
+
 
 __all__ = ['merge_channels',
            'split_channels']
@@ -12,18 +12,21 @@ from ants.internal import get_lib_fn
 from ants.decorators import image_method
 
 
-def merge_channels(image_list, channels_first=False):
+def merge_channels(image_list):
     """
-    Merge channels of multiple scalar ANTsImage types into one 
+    Merge channels of multiple scalar ANTsImage types into one
     multi-channel ANTsImage
-    
+
     ANTsR function: `mergeChannels`
 
     Arguments
     ---------
     image_list : list/tuple of ANTsImage types
         scalar images to merge
-    
+        in component order. Images must have matching spatial grids and pixel
+        types. The returned image's numpy() and view() arrays have components
+        last.
+
     Returns
     -------
     ANTsImage
@@ -34,7 +37,6 @@ def merge_channels(image_list, channels_first=False):
     >>> image = ants.image_read(ants.get_ants_data('r16'))
     >>> image2 = ants.image_read(ants.get_ants_data('r16'))
     >>> image3 = ants.merge_channels([image,image2])
-    >>> image3 = ants.merge_channels([image,image2], channels_first=True)
     >>> image3.numpy()
     >>> image3.components == 2
     """
@@ -50,9 +52,8 @@ def merge_channels(image_list, channels_first=False):
 
     libfn = get_lib_fn('mergeChannels')
     image_ptr = libfn([image.pointer for image in image_list])
-    
+
     image = ants.from_pointer(image_ptr)
-    image.channels_first = channels_first
     return image
 
 @image_method
@@ -60,7 +61,7 @@ def split_channels(image):
     """
     Split channels of a multi-channel ANTsImage into a collection
     of scalar ANTsImage types
-    
+
     Arguments
     ---------
     image : ANTsImage
@@ -69,6 +70,7 @@ def split_channels(image):
     Returns
     -------
     list of ANTsImage types
+        scalar images in component order, each with the input spatial geometry.
 
     Example
     -------
