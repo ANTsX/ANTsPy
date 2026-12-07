@@ -165,10 +165,42 @@ class TestModule_ants_image_io(unittest.TestCase):
             nptest.assert_allclose(img2.numpy(), (img*mask).numpy())
             self.assertTrue(ants.image_physical_space_consistency(img2,mask))
 
-            #with self.assertRaises(Exception):
-            #    # wrong number of non-zero voxels
-            #    img3 = ants.make_image(img, voxval=arr)
+    def test_make_image_mask_scalar_and_sequence_values(self):
+        data = np.array([[2, 0], [-4, 3]], dtype='float32')
+        mask = ants.from_numpy(data, origin=(10, 20), spacing=(2, 3),
+                               direction=np.array([[0, -1], [1, 0]]))
+        selected = data > 0
+        cases = [
+            (3, [3, 3]),
+            (2.5, [2.5, 2.5]),
+            (np.int64(3), [3, 3]),
+            (np.float32(2.5), [2.5, 2.5]),
+            ([2.5], [2.5, 2.5]),
+            ((2.5,), [2.5, 2.5]),
+            (np.array([2.5]), [2.5, 2.5]),
+            ([2.5, 3.5], [2.5, 3.5]),
+            ((2.5, 3.5), [2.5, 3.5]),
+            (np.array([2.5, 3.5]), [2.5, 3.5]),
+            (np.array([[2.5], [3.5]]), [2.5, 3.5]),
+        ]
+        for values, expected_values in cases:
+            with self.subTest(type=type(values).__name__, values=values):
+                result = ants.make_image(mask, voxval=values)
+                expected = data.copy()
+                expected[selected] = expected_values
+                nptest.assert_array_equal(result.numpy(), expected)
+                nptest.assert_array_equal(mask.numpy(), data)
+                self.assertEqual(result.origin, mask.origin)
+                self.assertEqual(result.spacing, mask.spacing)
+                nptest.assert_array_equal(result.direction, mask.direction)
 
+    def test_make_image_mask_rejects_wrong_number_of_values(self):
+        mask = ants.from_numpy(np.array([[1, 0], [0, 1]], dtype='float32'))
+        for values in ([], (), np.array([]), [1, 2, 3], (1, 2, 3),
+                       np.array([1, 2, 3]), np.array([[1, 2, 3]])):
+            with self.subTest(type=type(values).__name__, values=values):
+                with self.assertRaises(ValueError):
+                    ants.make_image(mask, voxval=values)
 
     def test_matrix_to_images(self):
         # def matrix_to_images(data_matrix, mask):
