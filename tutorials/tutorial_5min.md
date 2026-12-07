@@ -71,14 +71,14 @@ new_img3 = ants.from_numpy(img_array, spacing=img.spacing,
                            origin=img.origin, direction=img.direction)
 ```
 
-### Indexing 
+### Indexing
 
 Images can be indexed (getting and setting) exactly as if they were arrays.
 ```python
 import ants
 img = ants.image_read( ants.get_ants_data('mni') )
 
-vals = img[200,:,:] # get a slice
+vals = img[100,:,:] # get a slice
 
 img[100,:,:] = 1 # set a slice
 ```
@@ -97,7 +97,7 @@ print(np.allclose(img.numpy()+img2.numpy(), img3.numpy())) # same as if done in 
 ```
 
 ### Chaining Commands
-In ANTsR you can use the `%>%` command to chain operations. That's real nice. In ANTsPy, you can 
+In ANTsR you can use the `%>%` command to chain operations. That's real nice. In ANTsPy, you can
 do this automatically on ANTsImages. Amazing stuff..
 
 ```python

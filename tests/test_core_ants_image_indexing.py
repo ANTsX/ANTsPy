@@ -59,7 +59,8 @@ class TestClass_AntsImageIndexing(unittest.TestCase):
         img2 = img[:5,4:5]
         self.assertEqual(img2.dimension, 2)
 
-        img2 = img[5:5,5:5]
+        with self.assertRaisesRegex(ValueError, 'Empty slices'):
+            img[5:5,5:5]
 
         # down to 1d
         arr = img[10,:]
@@ -102,6 +103,108 @@ class TestClass_AntsImageIndexing(unittest.TestCase):
             expected = data.copy()
             expected[data > 10] = -1
             nptest.assert_array_equal(img.numpy(), expected)
+
+    def test_unsupported_slice_steps(self):
+        for shape in ((4, 5), (4, 5, 6), (4, 5, 6, 3)):
+            img = ants.from_numpy(np.zeros(shape, dtype=np.float32))
+            for axis in range(len(shape)):
+                for step in (0, 2, -1, np.int64(2), np.int32(-1)):
+                    for collapse in (False, True):
+                        idx = [0 if collapse else slice(None)] * len(shape)
+                        idx[axis] = slice(None, None, step)
+                        with self.subTest(shape=shape, idx=idx):
+                            with self.assertRaisesRegex(ValueError, 'Only unit-step slices'):
+                                img[tuple(idx)]
+
+    def test_invalid_slice_parameter_types(self):
+        invalid_values = (True, np.bool_(False), 1.0, np.float32(1),
+                          '1', np.array(1), [1])
+        for shape in ((4, 5), (4, 5, 6)):
+            img = ants.from_numpy(np.zeros(shape, dtype=np.float32))
+            for field in range(3):
+                for value in invalid_values:
+                    bounds = [None, None, None]
+                    bounds[field] = value
+                    selection = slice(*bounds)
+                    for idx in ((selection,), (1, selection)):
+                        with self.subTest(shape=shape, idx=repr(idx)):
+                            with self.assertRaisesRegex(TypeError, 'Slice .* must be an integer or None'):
+                                img[idx]
+
+    def test_empty_and_out_of_bounds_slices(self):
+        for shape in ((4, 5), (4, 5, 6), (4, 5, 6, 3)):
+            img = ants.from_numpy(np.zeros(shape, dtype=np.float32))
+            for axis, size in enumerate(shape):
+                cases = (
+                    (slice(None, 0), ValueError, 'Empty slices'),
+                    (slice(2, 2), ValueError, 'Empty slices'),
+                    (slice(3, 2), ValueError, 'Empty slices'),
+                    (slice(size, None), ValueError, 'Empty slices'),
+                    (slice(None, -size), ValueError, 'Empty slices'),
+                    (slice(-1, None), IndexError, 'Negative slice starts'),
+                    (slice(size + 1, None), IndexError, 'Slice bounds are out of bounds'),
+                    (slice(None, size + 1), IndexError, 'Slice bounds are out of bounds'),
+                    (slice(None, -size - 1), IndexError, 'Slice bounds are out of bounds'),
+                )
+                for selection, error, message in cases:
+                    for collapse in (False, True):
+                        idx = [0 if collapse else slice(None)] * len(shape)
+                        idx[axis] = selection
+                        with self.subTest(shape=shape, idx=idx):
+                            with self.assertRaisesRegex(error, message):
+                                img[tuple(idx)]
+
+    def test_out_of_bounds_integer_indices(self):
+        for shape in ((4, 5), (4, 5, 6)):
+            img = ants.from_numpy(np.zeros(shape, dtype=np.float32))
+            for axis, size in enumerate(shape):
+                for value in (-1, np.int64(-1), size, np.int64(size)):
+                    for collapse in (False, True):
+                        idx = [0 if collapse else slice(None)] * len(shape)
+                        idx[axis] = value
+                        message = 'Negative image indices' if value < 0 else 'out of bounds'
+                        with self.subTest(shape=shape, idx=idx):
+                            with self.assertRaisesRegex(IndexError, message):
+                                img[tuple(idx)]
+
+    def test_supported_slice_boundaries(self):
+        for shape in ((4, 5), (4, 5, 6), (4, 5, 6, 3)):
+            data = np.arange(np.prod(shape), dtype=np.float32).reshape(shape)
+            img = ants.from_numpy(data)
+            for axis, size in enumerate(shape):
+                for selection in (slice(0, size, 1), slice(0, -1), slice(size - 1, size),
+                                  slice(np.int64(1), np.int64(-1), np.int64(1))):
+                    for collapse in (False, True):
+                        idx = [0 if collapse else slice(None)] * len(shape)
+                        idx[axis] = selection
+                        with self.subTest(shape=shape, idx=idx):
+                            result = img[tuple(idx)]
+                            actual = result.numpy() if ants.is_image(result) else result
+                            nptest.assert_array_equal(actual, data[tuple(idx)])
+
+    def test_vector_slices_validate_each_component(self):
+        data = np.arange(4 * 5 * 6 * 2, dtype=np.float32).reshape(4, 5, 6, 2)
+        img = ants.from_numpy(data, has_components=True)
+        nptest.assert_array_equal(img[1:3, 1:4, :].numpy(), data[1:3, 1:4, :, :])
+        for idx, error, message in (
+            (slice(None, None, 2), ValueError, 'Only unit-step slices'),
+            (slice(None, 0), ValueError, 'Empty slices'),
+            (slice(-1, None), IndexError, 'Negative slice starts'),
+        ):
+            with self.subTest(idx=idx):
+                with self.assertRaisesRegex(error, message):
+                    img[idx]
+
+    def test_numpy_backed_slice_assignment_remains_supported(self):
+        data = np.zeros((4, 5, 6), dtype=np.float32)
+        img = ants.from_numpy(data.copy())
+        img[::2, :, :] = 3
+        data[::2, :, :] = 3
+        img[::-1, :, :] = data.copy()
+        data[::-1, :, :] = data.copy()
+        img[:0] = 7
+        data[:0] = 7
+        nptest.assert_array_equal(img.numpy(), data)
 
     def test_3d(self):
         img = ants.image_read(ants.get_data('mni'))

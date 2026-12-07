@@ -112,6 +112,10 @@ image[0:2, :, :] = 10
 Image-mask selection checks physical-space consistency. `ANTsImage` is not a
 complete replacement for NumPy indexing: scalar booleans, floating-point
 indices, `None`, ellipses, and index arrays are not supported for image reads.
+Image reads require nonnegative integer indices and slice starts, and slice
+steps must be omitted or equal to 1. Negative slice stops count from the end
+of the axis, as in `image[:, :, 2:-1]`. Empty slice ranges and bounds outside
+the image raise an error; bounds are not clipped to the image size.
 Use `image.numpy()` for advanced indexing, strided or reversed slices, and
 NumPy's full negative-index behavior.
 

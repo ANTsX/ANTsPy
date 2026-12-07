@@ -512,6 +512,14 @@ class ANTsImage(object):
         return self.new_image_like(new_array.astype('uint8'))
 
     def __getitem__(self, idx):
+        """Read voxels or a nonempty spatial region.
+
+        Integer indices and slice starts must be nonnegative and in bounds.
+        Slice stops are exclusive and may be negative relative to the end of
+        the axis. Only steps of None or 1 are supported. Empty slices and
+        bounds outside the image raise an error rather than being clipped.
+        Use numpy() for the full NumPy indexing behavior.
+        """
         if self.has_components:
             return ants.merge_channels([
                 img[idx] for img in ants.split_channels(self)
@@ -526,7 +534,8 @@ class ANTsImage(object):
         if not isinstance(idx, tuple):
             idx = (idx,)
 
-        ndim = len(self.shape)
+        shape = self.shape
+        ndim = len(shape)
 
         if len(idx) > ndim:
             raise ValueError('Too many indices for image')
@@ -537,30 +546,42 @@ class ANTsImage(object):
             # eg im[10] -> im[10, :, :]
             idx = idx + (slice(None),) * (ndim - len(idx))
 
-        sizes = list(self.shape)
+        sizes = list(shape)
         starts = [0] * ndim
-        stops = list(self.shape)
-        for i in range(ndim):
+        for i, axis_size in enumerate(shape):
             ti = idx[i]
             if isinstance(ti, slice):
-                if ti.start:
-                    starts[i] = ti.start
-                if ti.stop:
-                    if ti.stop < 0:
-                        stops[i] = self.shape[i] + ti.stop
-                    else:
-                        stops[i] = ti.stop
-
-                sizes[i] = stops[i] - starts[i]
-
-                if stops[i] < starts[i]:
-                    raise ValueError('Reverse indexing is not supported.')
+                for name, value in (('start', ti.start), ('stop', ti.stop), ('step', ti.step)):
+                    if value is not None and not is_integer(value):
+                        raise TypeError('Slice %s must be an integer or None (axis %i)' % (name, i))
+                if ti.step is not None and ti.step != 1:
+                    raise ValueError('Only unit-step slices are supported; use image.numpy() '
+                                     'for strided or reversed slices')
+                start = 0 if ti.start is None else int(ti.start)
+                stop = axis_size if ti.stop is None else int(ti.stop)
+                if start < 0:
+                    raise IndexError('Negative slice starts are not supported; use image.numpy() '
+                                     'for negative indexing')
+                if stop < 0:
+                    stop += axis_size
+                if start > axis_size or stop < 0 or stop > axis_size:
+                    raise IndexError('Slice bounds are out of bounds for axis %i with size %i; '
+                                     'use image.numpy() for clipped slices' % (i, axis_size))
+                if stop <= start:
+                    raise ValueError('Empty slices are not supported (axis %i); '
+                                     'use image.numpy() for empty slices' % i)
+                starts[i] = start
+                sizes[i] = stop - start
 
             elif is_integer(ti):
-                starts[i] = ti
+                if ti < 0:
+                    raise IndexError('Negative image indices are not supported; use image.numpy() '
+                                     'for negative indexing')
+                if ti >= axis_size:
+                    raise IndexError('Image index %i is out of bounds for axis %i with size %i'
+                                     % (ti, i, axis_size))
+                starts[i] = int(ti)
                 sizes[i] = 0
-
-            if sizes[i] == 0:
                 ndim -= 1
 
         if ndim < 2:
