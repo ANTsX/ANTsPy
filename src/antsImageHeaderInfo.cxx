@@ -49,7 +49,8 @@ nb::dict antsImageHeaderInfo( std::string fname )
     origin[i] = imageIO->GetOrigin(i);
     for (unsigned int j=0; j<numDimensions; j++)
       {
-      direction[i][j] = imageIO->GetDirection(i)[j];
+      // ImageIO returns the direction of axis i, a column of the matrix.
+      direction[j][i] = imageIO->GetDirection(i)[j];
       }
     }
 
