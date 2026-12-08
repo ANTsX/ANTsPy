@@ -1,7 +1,6 @@
 from .ants_image_io import (image_header_info,
                             image_clone,
                             image_read,
-                            dicom_read,
                             image_write,
                             make_image,
                             from_numpy,
