@@ -227,8 +227,9 @@ class ANTsImage(object):
         Spatial axes follow image.shape. Multicomponent images have components
         last: (X, Y, Z, C) for a 3D image, matching numpy(). Scalar images have
         shape (X, Y, Z), or (X, Y, Z, 1) when single_components is True.
-        Keep the image alive while using the view. For RGB images, convert
-        with rgb_to_vector() and retain that vector image before taking a view.
+
+        Unlike numpy, ANTsImage views do not track ownership, so you must keep
+        the owning image alive while using the view.
 
         Arguments
         ---------
@@ -240,10 +241,7 @@ class ANTsImage(object):
         -------
         ndarray
         """
-        if self.is_rgb:
-            img = self.rgb_to_vector()
-        else:
-            img = self
+        img = self
         dtype = img.dtype
         shape = img.shape[::-1]
         if img.has_components or (single_components == True):
