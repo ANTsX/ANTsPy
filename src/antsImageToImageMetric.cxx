@@ -44,6 +44,8 @@ void wrapANTsImageToImageMetric(nb::module_ & m, std::string const & suffix) {
 
         .def("setFixedImage", &ANTsImageToImageMetric<MetricType>::template setFixedImage<itk::Image<float, Dimension>>)
         .def("setMovingImage", &ANTsImageToImageMetric<MetricType>::template setMovingImage<itk::Image<float, Dimension>>)
+        .def("clearFixedMask", &ANTsImageToImageMetric<MetricType>::clearFixedMask)
+        .def("clearMovingMask", &ANTsImageToImageMetric<MetricType>::clearMovingMask)
         .def("setSampling", &ANTsImageToImageMetric<MetricType>::setSampling)
         .def("initialize", &ANTsImageToImageMetric<MetricType>::initialize)
         .def("getValue", &ANTsImageToImageMetric<MetricType>::getValue);
