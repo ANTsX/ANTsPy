@@ -162,15 +162,16 @@ class ANTsTransform(object):
 
     def apply_to_image(self, image, reference=None, interpolation='linear'):
         """
-        Apply transform to an image
+        Resample an image through this transform onto a reference grid.
 
         Arguments
         ---------
         image : ANTsImage
             image to which the transform will be applied
 
-        reference : ANTsImage
-            target space for transforming image
+        reference : ANTsImage, optional
+            Grid that supplies the output shape, origin, spacing and direction.
+            If omitted, the input image supplies the grid.
 
         interpolation : string
             type of interpolation to use. Options are:
@@ -187,7 +188,10 @@ class ANTsTransform(object):
 
         Returns
         -------
-        list : transformed vector
+        ANTsImage
+            Image with intensities resampled onto the reference grid. With the
+            default reference, index-to-physical-point coordinates are unchanged
+            even when the transform moves the sampled intensities.
 
         """
         if reference is None:
@@ -263,8 +267,8 @@ def apply_ants_transform(transform, data, data_type="point", reference=None, **k
             'vector'
             'image'
 
-    reference : ANTsImage
-        target space for transforming image
+    reference : ANTsImage, optional
+        Output grid for image data. If omitted, the input image supplies the grid.
 
     kwargs : kwargs
         additional options passed to `apply_ants_transform_to_image`
@@ -324,7 +328,7 @@ def apply_ants_transform_to_vector(transform, vector):
 
 def apply_ants_transform_to_image(transform, image, reference, interpolation='linear'):
     """
-    Apply transform to an image
+    Resample an image through a transform onto a reference grid.
 
     ANTsR function: `applyAntsrTransformToImage`
 
@@ -334,7 +338,7 @@ def apply_ants_transform_to_image(transform, image, reference, interpolation='li
         image to which the transform will be applied
 
     reference : ANTsImage
-        reference image
+        Grid that supplies the output shape, origin, spacing and direction.
 
     interpolation : string
         type of interpolation to use. Options are:
@@ -351,7 +355,8 @@ def apply_ants_transform_to_image(transform, image, reference, interpolation='li
 
     Returns
     -------
-    list : transformed vector
+    ANTsImage
+        Image with intensities resampled onto the reference grid.
 
     Example
     -------
