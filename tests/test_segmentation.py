@@ -293,9 +293,80 @@ class TestModule_random(unittest.TestCase):
         mask = ants.get_mask(img)
         mask_aa = ants.anti_alias(mask)
 
-
-
 class TestJointLabelFusionMaskAndBackground(unittest.TestCase):
+    def test_rejects_labels_without_foreground_inside_mask(self):
+        module = importlib.import_module('ants.segmentation.joint_label_fusion')
+        for dimension in (2, 3):
+            image = ants.from_numpy(np.ones((5,) * dimension, dtype=np.float32))
+            mask_data = np.zeros(image.shape, dtype=np.float32)
+            mask_data[(slice(1, 4),) * dimension] = 1
+            for outside_label in (False, True):
+                for synthetic_background in (False, True):
+                    with self.subTest(dimension=dimension, outside_label=outside_label,
+                                      synthetic_background=synthetic_background):
+                        labels = np.zeros(image.shape, dtype=np.float32)
+                        if outside_label:
+                            labels[(0,) * dimension] = 9
+                        label = image.new_image_like(labels)
+                        with patch.object(module, 'get_lib_fn') as lookup:
+                            with self.assertRaisesRegex(ValueError, 'No nonzero atlas labels'):
+                                ants.joint_label_fusion(
+                                    image, image.new_image_like(mask_data), [image],
+                                    label_list=[label], max_lab_plus_one=synthetic_background)
+                            lookup.assert_not_called()
+                        nptest.assert_array_equal(label.numpy(), labels)
+
+    def test_rejects_initially_empty_mask_for_both_fusion_modes(self):
+        module = importlib.import_module('ants.segmentation.joint_label_fusion')
+        image = ants.from_numpy(np.ones((5, 5), dtype=np.float32))
+        for labels in (None, [image]):
+            for no_zeroes in (False, True):
+                with self.subTest(labels=labels is not None, no_zeroes=no_zeroes):
+                    with patch.object(module, 'get_lib_fn') as lookup:
+                        with self.assertRaisesRegex(ValueError, 'target_image_mask is empty'):
+                            ants.joint_label_fusion(image, image * 0, [image],
+                                                    label_list=labels, no_zeroes=no_zeroes)
+                        lookup.assert_not_called()
+
+    def test_no_zeroes_can_empty_mask(self):
+        module = importlib.import_module('ants.segmentation.joint_label_fusion')
+        image = ants.from_numpy(np.ones((5, 5), dtype=np.float32))
+        first = image.new_image_like((np.indices(image.shape)[0] < 2).astype(np.float32))
+        for labels in ([image * 0], [first, 1 - first]):
+            with self.subTest(atlases=len(labels)):
+                with patch.object(module, 'get_lib_fn') as lookup:
+                    with self.assertRaisesRegex(ValueError, 'empty.*no_zeroes=True'):
+                        ants.joint_label_fusion(image, image.clone(), [image] * len(labels),
+                                                label_list=labels, no_zeroes=True)
+                    lookup.assert_not_called()
+
+    def test_nonempty_intensity_only_fusion_still_reaches_native(self):
+        module = importlib.import_module('ants.segmentation.joint_label_fusion')
+        image = ants.from_numpy(np.ones((5, 5), dtype=np.float32))
+        native = Mock(return_value=0)
+        with patch.object(module, 'get_lib_fn', return_value=native):
+            result = ants.joint_label_fusion(image, image, [image], label_list=None)
+        native.assert_called_once()
+        self.assertNotIn('-l', native.call_args.args[0])
+        self.assertIsInstance(result, ants.ANTsImage)
+
+    def test_background_atlas_is_allowed_when_another_supplies_foreground(self):
+        module = importlib.import_module('ants.segmentation.joint_label_fusion')
+        image = ants.from_numpy(np.ones((5, 5), dtype=np.float32))
+
+        class NativeBoundaryReached(Exception):
+            pass
+
+        for synthetic_background in (False, True):
+            with self.subTest(synthetic_background=synthetic_background):
+                native = Mock(side_effect=NativeBoundaryReached)
+                with patch.object(module, 'get_lib_fn', return_value=native):
+                    with self.assertRaises(NativeBoundaryReached):
+                        ants.joint_label_fusion(
+                            image, image, [image, image], label_list=[image * 0, image.clone()],
+                            max_lab_plus_one=synthetic_background)
+                native.assert_called_once()
+
     def test_joint_fusion_respects_target_mask_and_preserves_background(self):
         import tempfile
         from pathlib import Path
