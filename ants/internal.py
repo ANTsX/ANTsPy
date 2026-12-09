@@ -29,21 +29,27 @@ def process_arguments(args):
                     for av in argval:
                         if ants.is_image(av):
                             av = get_pointer_string(av)
-                        elif str(arg) == "True":
+                        elif str(av) == "True":
                             av = str(1)
-                        elif str(arg) == "False":
+                        elif str(av) == "False":
                             av = str(0)
+                        else:
+                            av = str(av)
                         p_args.append(av)
                 else:
                     p_args.append(str(argval))
 
     elif isinstance(args, list):
-        for arg in args:
+        for index, arg in enumerate(args):
             if ants.is_image(arg):
                 pointer_string = get_pointer_string(arg)
                 p_arg = pointer_string
             elif arg is None:
-                pass
+                raise ValueError(
+                    "Argument at index %i is None. Resolve optional values before "
+                    "serializing arguments, or pass the explicit string 'None' "
+                    "if the native command requires it." % index
+                )
             elif str(arg) == "True":
                 p_arg = str(1)
             elif str(arg) == "False":
