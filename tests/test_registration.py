@@ -23,6 +23,120 @@ import tempfile
 import ants
 
 
+class TestRegistrationScheduleArguments(unittest.TestCase):
+    def setUp(self):
+        self.module = importlib.import_module('ants.registration.registration')
+        self.image = ants.from_numpy(np.ones((8, 8), dtype=np.float32))
+
+    def capture_args(self, transform='Affine', **kwargs):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(self.module, 'get_lib_fn', return_value=lambda args: 0) as lookup:
+                captured = []
+
+                def native(args):
+                    captured.append(args)
+                    return 0
+
+                lookup.return_value = native
+                ants.registration(self.image, self.image, transform,
+                                  outprefix=os.path.join(directory, 'reg'), **kwargs)
+                lookup.assert_called_once_with('antsRegistration')
+        self.assertEqual(len(captured), 1)
+        self.assertTrue(all(isinstance(value, str) for value in captured[0]))
+        return captured[0]
+
+    def test_affine_sequence_forms(self):
+        for iterations_form in (tuple, list, np.asarray):
+            for shrink_form in (tuple, list, np.asarray):
+                for smoothing_form in (tuple, list, np.asarray):
+                    with self.subTest(iterations=iterations_form, shrink=shrink_form,
+                                      smoothing=smoothing_form):
+                        iterations = iterations_form([np.int64(10), np.int32(0)])
+                        shrink = shrink_form([np.int64(2), np.int32(1)])
+                        smoothing = smoothing_form([np.int64(1), np.int32(0)])
+                        args = self.capture_args(aff_iterations=iterations,
+                                                 aff_shrink_factors=shrink,
+                                                 aff_smoothing_sigmas=smoothing)
+                        for flag, expected in (('--convergence', '10x0'),
+                                               ('--shrink-factors', '2x1'),
+                                               ('--smoothing-sigmas', '1x0')):
+                            self.assertEqual(args[args.index(flag) + 1], expected)
+                        nptest.assert_array_equal(iterations, [10, 0])
+                        nptest.assert_array_equal(shrink, [2, 1])
+                        nptest.assert_array_equal(smoothing, [1, 0])
+
+    def test_mixed_scalar_and_single_level_sequence_forms(self):
+        cases = [(10, [1], (0,)),
+                 ([10], np.int64(1), np.array([0])),
+                 (np.array([10]), (1,), np.float64(0.5))]
+        for iterations, shrink, smoothing in cases:
+            with self.subTest(iterations=iterations, shrink=shrink, smoothing=smoothing):
+                args = self.capture_args(aff_iterations=iterations, aff_shrink_factors=shrink,
+                                         aff_smoothing_sigmas=smoothing)
+                self.assertEqual(args[args.index('--convergence') + 1], '10')
+                self.assertEqual(args[args.index('--shrink-factors') + 1], '1')
+                self.assertEqual(args[args.index('--smoothing-sigmas') + 1],
+                                 '0.5' if np.isscalar(smoothing) else '0')
+
+    def test_scalar_and_fractional_mm_smoothing(self):
+        for convert in (int, np.int32, np.int64):
+            with self.subTest(convert=convert):
+                args = self.capture_args(aff_iterations=convert(0), aff_shrink_factors=convert(1),
+                                         aff_smoothing_sigmas=convert(0), smoothing_in_mm=True)
+                self.assertEqual(args[args.index('--convergence') + 1], '0')
+                self.assertEqual(args[args.index('--shrink-factors') + 1], '1')
+                self.assertEqual(args[args.index('--smoothing-sigmas') + 1], '0mm')
+        for smoothing in (0.5, np.float32(0.5), np.float64(0.5)):
+            args = self.capture_args(aff_iterations=0, aff_shrink_factors=1,
+                                     aff_smoothing_sigmas=smoothing, smoothing_in_mm=True)
+            self.assertEqual(args[args.index('--smoothing-sigmas') + 1], '0.5mm')
+        args = self.capture_args(aff_iterations=[10, 0], aff_shrink_factors=(2, 1),
+                                 aff_smoothing_sigmas=np.array([1.5, 0.5]), smoothing_in_mm=True)
+        self.assertEqual(args[args.index('--smoothing-sigmas') + 1], '1.5x0.5mm')
+
+    def test_restriction_and_deformable_sequence_forms(self):
+        for convert in (tuple, list, np.asarray):
+            for levels in (1, 3, 11):
+                with self.subTest(convert=convert, levels=levels):
+                    iterations = convert([np.int64(0)] * levels)
+                    restriction = convert([np.float64(1), np.float32(0.25)])
+                    args = self.capture_args('SyNOnly', reg_iterations=iterations,
+                                             restrict_transformation=restriction)
+                    self.assertEqual(args[args.index('-g') + 1], '1.0x0.25')
+                    self.assertEqual(args[args.index('--smoothing-sigmas') + 1],
+                                     'x'.join(str(i) for i in range(levels - 1, -1, -1)))
+                    self.assertEqual(args[args.index('--shrink-factors') + 1],
+                                     'x'.join(str(2 ** i) for i in range(levels - 1, -1, -1)))
+                    self.assertIn('x'.join(['0'] * levels), args[args.index('--convergence') + 1])
+                    nptest.assert_array_equal(iterations, [0] * levels)
+                    nptest.assert_array_equal(restriction, [1, 0.25])
+
+    def test_invalid_vectors_fail_before_native_call(self):
+        invalid = {
+            'aff_iterations': ([], [1.5, 0], [-1, 0], [True, 0], np.array([[1, 0]])),
+            'aff_shrink_factors': ([], [0, 1], [1.5, 1], [np.bool_(True), 1]),
+            'aff_smoothing_sigmas': ([], [-1, 0], [np.nan, 0], [np.inf, 0], [False, 0]),
+            'reg_iterations': ([], [1.5], [-1], [True], np.array([[1, 0]])),
+            'restrict_transformation': ([], [np.nan, 1], [-1, 1], [True, False], 1),
+        }
+        for name, values in invalid.items():
+            for value in values:
+                with self.subTest(name=name, value=value):
+                    with patch.object(self.module, 'get_lib_fn') as lookup:
+                        with self.assertRaisesRegex(ValueError, name):
+                            ants.registration(self.image, self.image, **{name: value})
+                        lookup.assert_not_called()
+        for kwargs in (
+            dict(aff_iterations=[10, 0], aff_shrink_factors=[1], aff_smoothing_sigmas=[1, 0]),
+            dict(aff_iterations=[10, 0], aff_shrink_factors=[2, 1], aff_smoothing_sigmas=[0]),
+            dict(aff_iterations=10, aff_shrink_factors=(2, 1), aff_smoothing_sigmas=[1, 0]),
+        ):
+            with self.subTest(kwargs=kwargs), patch.object(self.module, 'get_lib_fn') as lookup:
+                with self.assertRaises(ValueError):
+                    ants.registration(self.image, self.image, **kwargs)
+                lookup.assert_not_called()
+
+
 class TestModule_affine_initializer(unittest.TestCase):
     def setUp(self):
         pass
