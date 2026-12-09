@@ -24,6 +24,30 @@ image = ants.from_numpy(
 The export sections additionally require NiBabel, SimpleITK, or PyTorch for
 their respective examples.
 
+## Pixel types
+
+ANTsPy images can have pixel types `float32`, `float64`, `uint8`, and `uint32`,
+but many image processing operations return `float32`. The `float64` type is
+provided for compatibility with ants.registration and ants.appply_transforms,
+which can use float64 internally. The `uint8` and `uint32` types are used as
+masks and label images.
+
+```python
+f = ants.from_numpy(data, pixeltype="float64")
+m = ants.image_read("moving.nii.gz", pixeltype="double")
+assert image.pixeltype == "float64"
+# registration with double precision
+reg = ants.registration(fixed=f, moving=m, type_of_transform="SyN", singleprecison=False)
+# But many other ops use float32
+image = f + f # returns float32
+corrected = ants.n4_bias_field_correction(f) # returns float32
+```
+
+Generally, expect continuous-valued images to be `float32` unless otherwise documented.
+Masks, labels and other discrete-valued images will usually be `uint8` or `uint32`.
+sUse `image.pixeltype` to check the type of an image.
+
+
 ## Dimensions, components, and physical coordinates
 
 For a scalar 3D image, `image.shape` is `(X, Y, Z)` and `image.dimension` is 3.
