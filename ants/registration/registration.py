@@ -16,6 +16,29 @@ import os
 import ants.config
 from ants.internal import get_lib_fn, get_pointer_string, is_integer, is_real_scalar, process_arguments
 
+
+def _normalize_registration_vector(value, name, *, integer=True, minimum=0, allow_scalar=False):
+    """Normalize a numeric registration schedule or restriction to a tuple."""
+    if allow_scalar and (is_integer(value) or is_real_scalar(value)):
+        values = (value,)
+    elif isinstance(value, (tuple, list)) or (isinstance(value, np.ndarray) and value.ndim == 1):
+        values = tuple(value)
+    else:
+        raise ValueError('%s must be a one-dimensional list, tuple, or NumPy array%s'
+                         % (name, ', or a numeric scalar' if allow_scalar else ''))
+    if not values:
+        raise ValueError('%s must not be empty' % name)
+    validator = is_integer if integer else is_real_scalar
+    if any(not validator(item) or item < minimum for item in values):
+        kind = 'integers' if integer else 'finite real numbers'
+        raise ValueError('%s must contain %s greater than or equal to %s; booleans are not supported'
+                         % (name, kind, minimum))
+    return tuple(int(item) if integer or is_integer(item) else float(item) for item in values)
+
+
+def _serialize_registration_vector(values):
+    return 'x'.join(str(value) for value in values)
+
 def registration(
     fixed,
     moving,
@@ -111,17 +134,20 @@ def registration(
     syn_sampling : scalar
         the nbins or radius parameter for the syn metric
 
-    reg_iterations : list/tuple of integers
-        vector of iterations for syn. we will set the smoothing and multi-resolution parameters based on the length of this vector.
+    reg_iterations : list/tuple/1D ndarray of nonnegative integers
+        nonempty vector of iterations for syn. we will set the smoothing and multi-resolution parameters based on the length of this vector.
 
-    aff_iterations : list/tuple of integers
+    aff_iterations : integer or list/tuple/1D ndarray of nonnegative integers
         vector of iterations for low-dimensional (translation, rigid, affine) registration.
 
-    aff_shrink_factors : list/tuple of integers
+    aff_shrink_factors : integer or list/tuple/1D ndarray of positive integers
         vector of multi-resolution shrink factors for low-dimensional (translation, rigid, affine) registration.
 
-    aff_smoothing_sigmas : list/tuple of integers
+    aff_smoothing_sigmas : scalar or list/tuple/1D ndarray of nonnegative real numbers
         vector of multi-resolution smoothing factors for low-dimensional (translation, rigid, affine) registration.
+        All three affine schedules must have the same length after scalars
+        are converted to one-element tuples. Scalar and sequence forms may
+        be mixed.
 
     write_composite_transform : boolean
         Boolean specifying whether or not the composite transform (and its inverse, if it exists) should be written to an hdf5 composite file. This is false by default so that only the transform for each stage is written to file.
@@ -149,6 +175,8 @@ def registration(
           ‘(1,1,0,1,1,0)’ for a rigid transformation. Restriction
           currently only works if there are no preceding
           transformations.
+          Accepts a nonempty list, tuple, or 1D NumPy array of finite,
+          nonnegative real weights.
 
     smoothing_in_mm : boolean ; currently only impacts low dimensional registration
 
@@ -278,45 +306,26 @@ def registration(
         raise ValueError("Fixed and moving image dimensions are not the same.")
     # ----------------------------
 
-    myiterations = aff_iterations
     args = [fixed, moving, type_of_transform, outprefix]
-    shrinkfactors_affine = "6x4x2x1"  # old fixed params
-    smoothingsigmas_affine = "3x2x1x0"  # old fixed params
-    if (
-        type(aff_shrink_factors) is int
-        or type(aff_smoothing_sigmas) is int
-        or type(aff_iterations) is int
-    ):
-        if type(aff_smoothing_sigmas) is not int:
-            raise ValueError("aff_smoothing_sigmas should be a single integer.")
-        if type(aff_iterations) is not int:
-            raise ValueError("aff_iterations should be a single integer.")
-        if type(aff_shrink_factors) is not int:
-            raise ValueError("aff_shrink_factors should be a single integer.")
-        shrinkfactors_affine = aff_shrink_factors
-        smoothingsigmas_affine = aff_smoothing_sigmas
-        myiterations = aff_iterations
+    aff_iterations = _normalize_registration_vector(aff_iterations, 'aff_iterations', allow_scalar=True)
+    aff_shrink_factors = _normalize_registration_vector(
+        aff_shrink_factors, 'aff_shrink_factors', minimum=1, allow_scalar=True)
+    aff_smoothing_sigmas = _normalize_registration_vector(
+        aff_smoothing_sigmas, 'aff_smoothing_sigmas', integer=False, allow_scalar=True)
+    if len(aff_iterations) != len(aff_smoothing_sigmas):
+        raise ValueError('aff_iterations length should equal aff_smoothing_sigmas length.')
+    if len(aff_iterations) != len(aff_shrink_factors):
+        raise ValueError('aff_iterations length should equal aff_shrink_factors length.')
+    myiterations = _serialize_registration_vector(aff_iterations)
+    shrinkfactors_affine = _serialize_registration_vector(aff_shrink_factors)
+    smoothingsigmas_affine = _serialize_registration_vector(aff_smoothing_sigmas)
 
     if restrict_transformation is not None:
-        if type(restrict_transformation) is tuple:
-            restrict_transformationchar = "x".join([str(ri) for ri in restrict_transformation])
+        restrict_transformation = _normalize_registration_vector(
+            restrict_transformation, 'restrict_transformation', integer=False)
+        restrict_transformationchar = _serialize_registration_vector(restrict_transformation)
 
-    if type(aff_shrink_factors) is tuple:
-        shrinkfactors_affine = "x".join([str(ri) for ri in aff_shrink_factors])
-        smoothingsigmas_affine = "x".join([str(ri) for ri in aff_smoothing_sigmas])
-        myiterations = "x".join([str(ri) for ri in aff_iterations])
-        if len(aff_iterations) != len(aff_smoothing_sigmas):
-            raise ValueError(
-                "aff_iterations length should equal aff_smoothing_sigmas length."
-            )
-        if len(aff_iterations) != len(aff_shrink_factors):
-            raise ValueError(
-                "aff_iterations length should equal aff_shrink_factors length."
-            )
-        if len(aff_shrink_factors) != len(aff_smoothing_sigmas):
-            raise ValueError(
-                "aff_shrink_factors length should equal aff_smoothing_sigmas length."
-            )
+    reg_iterations = _normalize_registration_vector(reg_iterations, 'reg_iterations')
 
     if type_of_transform == "AffineFast":
         type_of_transform = "Affine"
@@ -344,20 +353,10 @@ def registration(
     mysyn = "SyN[%f,%f,%f]" % (grad_step, flow_sigma, total_sigma)
     if type_of_transform == "Elastic":
         mysyn = "GaussianDisplacementField[%f,%f,%f]" % (grad_step, flow_sigma, total_sigma)
-    itlen = len(reg_iterations)  # NEED TO CHECK THIS
-    if itlen == 0:
-        smoothingsigmas = 0
-        shrinkfactors = 1
-        synits = reg_iterations
-    else:
-        smoothingsigmas = np.arange(0, itlen)[::-1].astype(
-            "float32"
-        )  # NEED TO CHECK THIS
-        shrinkfactors = 2 ** smoothingsigmas
-        shrinkfactors = shrinkfactors.astype("int")
-        smoothingsigmas = "x".join([str(ss)[0] for ss in smoothingsigmas])
-        shrinkfactors = "x".join([str(ss) for ss in shrinkfactors])
-        synits = "x".join([str(ri) for ri in reg_iterations])
+    levels = tuple(range(len(reg_iterations) - 1, -1, -1))
+    smoothingsigmas = _serialize_registration_vector(levels)
+    shrinkfactors = _serialize_registration_vector(tuple(2 ** level for level in levels))
+    synits = _serialize_registration_vector(reg_iterations)
 
     inpixeltype = fixed.pixeltype
     output_pixel_type = 'float' if singleprecision else 'double'
