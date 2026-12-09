@@ -94,7 +94,7 @@ nb::dict getNeighborhoodMatrix( AntsImage<itk::Image<PixelType, Dimension>> & an
       it.GoToBegin();
       while( !it.IsAtEnd() )
         {
-        if ( it.Value() > 1.e-6 ) // use epsilon instead of zero
+        if ( it.Value() > 0 )
           {
           double mean = 0;
           double count = 0;
@@ -165,8 +165,14 @@ nb::dict getNeighborhoodMatrix( AntsImage<itk::Image<PixelType, Dimension>> & an
     it.GoToBegin();
     while( !it.IsAtEnd() )
       {
-      if ( it.Value() > 1.e-6 ) // use epsilon instead of zero
+      if ( it.Value() > 0 )
         {
+        // Evaluate once at each selected center, independent of its neighbors.
+        CovariantVectorType gradient =
+          imageGradientCalculator->EvaluateAtIndex( it.GetIndex() );
+        for ( unsigned int dd = 0; dd < Dimension; dd++ )
+          gradients[dd][col] = gradient[dd];
+
         double mean = 0;
         double count = 0;
         for ( unsigned int row=0; row < nit.Size(); row++ )
@@ -181,13 +187,6 @@ nb::dict getNeighborhoodMatrix( AntsImage<itk::Image<PixelType, Dimension>> & an
               matrix[row][col] = nit.GetPixel(row);
               mean += nit.GetPixel(row);
               ++count;
-              if ( row == 0 )
-                {
-                CovariantVectorType gradient =
-                  imageGradientCalculator->EvaluateAtIndex( it.GetIndex() );
-                for ( unsigned int dd = 0; dd < Dimension; dd++ )
-                  gradients[dd][col] = gradient[ dd ];
-                }
               }
             else
               {
@@ -248,7 +247,13 @@ nb::dict getNeighborhoodMatrix( AntsImage<itk::Image<PixelType, Dimension>> & an
       offsets[i][j] = nit.GetOffset(i)[j];
       if ( physical )
         {
-        offsets[i][j] = offsets[i][j] * image->GetSpacing()[j];
+        // Offsets are displacements in the same physical frame as the centers.
+        double displacement = 0.0;
+        for ( unsigned int k=0; k<Dimension; k++ )
+          {
+          displacement += image->GetDirection()[j][k] * image->GetSpacing()[k] * nit.GetOffset(i)[k];
+          }
+        offsets[i][j] = displacement;
         }
       }
     }
@@ -275,7 +280,7 @@ nb::dict getNeighborhoodMatrix( AntsImage<itk::Image<PixelType, Dimension>> & an
           }
         else
           {
-          indices[col][i] = it.GetIndex()[i] + 1;
+          indices[col][i] = it.GetIndex()[i];
           }
         }
 
@@ -383,7 +388,7 @@ nb::dict getNeighborhood( AntsImage<itk::Image<PixelType, Dimension>> & ants_ima
     {
     nRadius[i] = radius[i];
     region.SetSize(i, 1);
-    region.SetIndex(i, index[i]-1); // R-to-ITK index conversion
+    region.SetIndex(i, index[i]);
     }
 
   RegionType imageSize = image->GetLargestPossibleRegion();
@@ -423,7 +428,7 @@ nb::dict getNeighborhood( AntsImage<itk::Image<PixelType, Dimension>> & ants_ima
       {
       if ( !physicalFlag )
         {
-        indices[i][j] = indexList[i][j] + 1; // ITK-to-R index conversion
+        indices[i][j] = indexList[i][j];
         }
       else
         {
