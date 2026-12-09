@@ -1910,6 +1910,22 @@ class TestModule_convert_nibabel(unittest.TestCase):
         self.assertTrue(np.allclose(ants_img.origin, ants_img2.origin, atol=1e-5))
         self.assertTrue(np.allclose(ants_img.direction, ants_img2.direction, atol=1e-5))
 
+    def test_from_nibabel_pixeltype_names(self):
+        # Documented pixeltype values are the ITK names accepted by
+        # from_nibabel_nifti, not NumPy dtype names (Copilot review on #962).
+        # Note: "double" converts without error, but ants.from_numpy
+        # downgrades float64 to float32 (pre-existing ANTsPy behavior),
+        # so only the first three names keep their exact pixeltype.
+        for pixeltype in ("unsigned char", "unsigned int", "float"):
+            ants_img = ants.from_nibabel(self.img, pixeltype=pixeltype)
+            self.assertEqual(ants_img.pixeltype, pixeltype)
+            self.assertTrue(np.allclose(ants_img.spacing, self.img.header.get_zooms(), atol=1e-5))
+        ants_img = ants.from_nibabel(self.img, pixeltype="double")
+        self.assertTrue(np.allclose(self.img.get_fdata(), ants_img.numpy(), atol=1e-5))
+        for pixeltype in ("uint8", "uint32", "float32", "float64"):
+            with self.assertRaises(ValueError):
+                ants.from_nibabel(self.img, pixeltype=pixeltype)
+
     def test_affine_ras_lps_convention(self):
         # RAS+ (nibabel) -> LPS+ (ANTsPy): x and y world axes flip sign
         ants_img = ants.from_nibabel(self.img)

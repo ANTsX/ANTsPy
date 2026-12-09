@@ -132,8 +132,11 @@ def from_nibabel(
         from the originals by more than this value (in degrees), a
         ``ValueError`` is raised.
     pixeltype : str
-        Pixel type for the output ANTsPy image. One of "uint8",
-        "uint32", "float32", "float64".
+        Pixel type for the output ANTsPy image. One of "unsigned char",
+        "unsigned int", "float", "double" (the ITK type names accepted
+        by :func:`from_nibabel_nifti`). Note "double" is accepted but the
+        image is stored as float, since ``ants.from_numpy`` downgrades
+        float64 data to float32.
 
     Returns
     -------

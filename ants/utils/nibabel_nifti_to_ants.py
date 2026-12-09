@@ -28,7 +28,8 @@ def from_nibabel_nifti( nib_image, deshear_threshold=1e-6, max_angle_deviation=0
         from the originals by more than this value (in degrees), a ValueError is raised.
 
     pixeltype: str
-        Pixel type for the output ANTsPy image. One of "uint8", "uint32", "float32", "float64".
+        Pixel type for the output ANTsPy image. One of "unsigned char",
+        "unsigned int", "float", "double" (ITK type names).
 
     Returns
     -------
@@ -86,7 +87,12 @@ def from_nibabel_nifti( nib_image, deshear_threshold=1e-6, max_angle_deviation=0
     if pixeltype not in itk_to_np_type_map:
         raise ValueError(f"Unsupported pixeltype {pixeltype}. Supported types are: {list(itk_to_np_type_map.keys())}")
 
-    fdata = nib_image.get_fdata(dtype=itk_to_np_type_map[pixeltype])
+    # nibabel's get_fdata() only accepts floating-point dtypes, so integer
+    # pixel types are loaded from the data object directly and cast.
+    if np.issubdtype(itk_to_np_type_map[pixeltype], np.integer):
+        fdata = np.asanyarray(nib_image.dataobj).astype(itk_to_np_type_map[pixeltype])
+    else:
+        fdata = nib_image.get_fdata(dtype=itk_to_np_type_map[pixeltype])
 
     # If we have a 4D image we need extra information
     if ndim == 4:
