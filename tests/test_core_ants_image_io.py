@@ -345,6 +345,28 @@ class TestModule_ants_image_io(unittest.TestCase):
             tmpfile = mktemp(suffix='.nii.gz')
             ants.image_header_info(tmpfile)
 
+    def test_image_header_direction_matches_image_read(self):
+        with TemporaryDirectory() as directory:
+            for dimension in (2, 3, 4):
+                direction = np.eye(dimension)
+                direction[:2, :2] = [[0, -1], [1, 0]]
+                for components in (None, 3):
+                    shape = (3,) * dimension
+                    if components is not None:
+                        shape += (components,)
+                    img = ants.from_numpy(
+                        np.zeros(shape, dtype=np.float32), direction=direction,
+                        has_components=components is not None)
+                    for suffix in ('.mha', '.nii.gz'):
+                        with self.subTest(dimension=dimension, components=components,
+                                          suffix=suffix):
+                            filename = os.path.join(directory, 'direction' + suffix)
+                            ants.image_write(img, filename)
+                            restored = ants.image_read(filename)
+                            info = ants.image_header_info(filename)
+                            nptest.assert_allclose(restored.direction, direction)
+                            nptest.assert_allclose(info['direction'], restored.direction)
+
     def test_image_clone(self):
         for img in self.imgs:
             img = ants.image_clone(img, 'unsigned char')
