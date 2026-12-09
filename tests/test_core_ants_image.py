@@ -631,6 +631,12 @@ class TestModule_ants_image(unittest.TestCase):
             img2 = ants.from_numpy(np.random.randn(*tuple([69]*(ndim+1))).astype('float32'))
             self.assertTrue(not ants.image_physical_space_consistency(img,img2))
 
+            # different shape
+            new_shape = list(img.shape)
+            new_shape[0] += 1
+            img2 = ants.from_numpy(np.random.randn(*tuple(new_shape)))
+            self.assertTrue(not ants.image_physical_space_consistency(img,img2))
+
             # only one image
             with self.assertRaises(Exception):
                 ants.image_physical_space_consistency(img)
