@@ -295,6 +295,70 @@ class TestModule_random(unittest.TestCase):
 
 
 
+class TestAntiAliasBinaryInput(unittest.TestCase):
+
+    def test_binary_encodings_preserve_foreground_and_geometry(self):
+        encodings = [('unsigned char', 0, 255), ('unsigned int', 0, 1000),
+                     ('float', 0, 1000), ('double', 0, 1000),
+                     ('float', 0, 0.25), ('double', -10, -2),
+                     ('double', 5.5, 1000.5), ('double', 1e100, 2e100)]
+        for dimension in (2, 3):
+            binary = np.zeros((12,) * dimension, dtype=np.uint8)
+            binary[(slice(4, 8),) * dimension] = 1
+            direction = np.eye(dimension)
+            direction[:2, :2] = [[0, -1], [1, 0]]
+            geometry = dict(origin=tuple(range(10, 10 + dimension)),
+                            spacing=tuple(1 + i / 2 for i in range(dimension)),
+                            direction=direction)
+            reference = ants.anti_alias(ants.from_numpy(binary, **geometry))
+            for pixeltype, background, foreground in encodings:
+                with self.subTest(dimension=dimension, pixeltype=pixeltype,
+                                  background=background, foreground=foreground):
+                    data = np.where(binary, foreground, background)
+                    image = ants.from_numpy(data, pixeltype=pixeltype, **geometry)
+                    original = image.numpy()
+                    result = ants.anti_alias(image)
+                    nptest.assert_allclose(result.numpy(), reference.numpy())
+                    self.assertGreater(result.numpy()[(6,) * dimension], 0)
+                    self.assertLess(result.numpy()[(0,) * dimension], 0)
+                    self.assertEqual(result.pixeltype, 'float')
+                    self.assertEqual(result.shape, image.shape)
+                    self.assertEqual(result.origin, image.origin)
+                    self.assertEqual(result.spacing, image.spacing)
+                    nptest.assert_array_equal(result.direction, image.direction)
+                    nptest.assert_array_equal(image.numpy(), original)
+
+    def test_rejects_nonbinary_or_nonfinite_images_before_native_call(self):
+        module = importlib.import_module('ants.ops.anti_alias')
+        for dimension in (2, 3):
+            for pixeltype in ('unsigned char', 'double'):
+                invalid = [np.full((4,) * dimension, value) for value in (0, 1, 100)]
+                invalid.append(np.arange(4 ** dimension).reshape((4,) * dimension) % 3)
+                if pixeltype == 'double':
+                    for value in (np.nan, np.inf, -np.inf):
+                        data = np.zeros((4,) * dimension)
+                        data.flat[0] = value
+                        invalid.append(data)
+                for data in invalid:
+                    with self.subTest(dimension=dimension, pixeltype=pixeltype, values=np.unique(data)):
+                        image = ants.from_numpy(data, pixeltype=pixeltype)
+                        with patch.object(module, 'get_lib_fn') as lookup:
+                            with self.assertRaisesRegex(ValueError, 'two distinct finite values'):
+                                ants.anti_alias(image)
+                            lookup.assert_not_called()
+
+    def test_rejects_unsupported_input_types(self):
+        data = np.zeros((4, 4, 2), dtype=np.float32)
+        data[1, 1] = 1
+        with self.assertRaisesRegex(ValueError, 'scalar 2D or 3D'):
+            ants.anti_alias(ants.from_numpy(data, has_components=True))
+        with self.assertRaisesRegex(ValueError, 'scalar 2D or 3D'):
+            ants.anti_alias(ants.from_numpy(np.zeros((4,) * 4, dtype=np.float32)))
+        for image in (None, np.zeros((4, 4))):
+            with self.assertRaisesRegex(ValueError, 'ANTsImage'):
+                ants.anti_alias(image)
+
+
 class TestJointLabelFusionMaskAndBackground(unittest.TestCase):
     def test_joint_fusion_respects_target_mask_and_preserves_background(self):
         import tempfile
