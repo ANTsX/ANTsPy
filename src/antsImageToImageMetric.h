@@ -46,6 +46,9 @@ public:
     template <typename MyImageType>
     void setMovingImage(  AntsImage<MyImageType> &, bool);
 
+    void clearFixedMask();
+    void clearMovingMask();
+
     void setSampling(std::string, float);
     void initialize();
     float getValue();
@@ -106,7 +109,7 @@ void ANTsImageToImageMetric< MetricType >::setFixedImage(  AntsImage<MyImageType
     cast->SetInput( image );
     cast->Update();
     mask->SetImage( cast->GetOutput() );
-    metric->SetMovingImageMask(mask);
+    metric->SetFixedImageMask(mask);
   }
   else {
     metric->SetFixedImage(image);
@@ -143,6 +146,20 @@ void ANTsImageToImageMetric< MetricType >::setMovingImage(  AntsImage<MyImageTyp
   }
 }
 
+template <typename MetricType>
+void ANTsImageToImageMetric<MetricType>::clearFixedMask()
+{
+  const typename MetricType::FixedImageMaskType * mask = nullptr;
+  as_metric<MetricType>(*this)->SetFixedImageMask(mask);
+}
+
+template <typename MetricType>
+void ANTsImageToImageMetric<MetricType>::clearMovingMask()
+{
+  const typename MetricType::MovingImageMaskType * mask = nullptr;
+  as_metric<MetricType>(*this)->SetMovingImageMask(mask);
+}
+
 template< class MetricType >
 float ANTsImageToImageMetric< MetricType >::getValue()
 {
@@ -161,10 +178,18 @@ void ANTsImageToImageMetric< MetricType >::setSampling( std::string strategy, fl
   typedef typename MetricType::FixedSampledPointSetType MetricSamplePointSetType;
   typedef typename MetricSamplePointSetType::PointType  SamplePointType;
 
+  MetricPointerType metric = as_metric< MetricType >( *this );
+  if ( strategy != "regular" && strategy != "random" )
+    {
+    metric->SetUseSampledPointSet( false );
+    const MetricSamplePointSetType * points = nullptr;
+    metric->SetFixedSampledPointSet( points );
+    metric->SetVirtualSampledPointSet( nullptr );
+    return;
+    }
+
   typename MetricSamplePointSetType::Pointer samplePointSet = MetricSamplePointSetType::New();
   samplePointSet->Initialize();
-
-  MetricPointerType metric = as_metric< MetricType >( *this );
 
   typedef typename itk::Statistics::MersenneTwisterRandomVariateGenerator RandomizerType;
   typename RandomizerType::Pointer randomizer = RandomizerType::New();

@@ -53,11 +53,18 @@ class ANTsImageToImageMetric(object):
 
         self._metric.setFixedImage(image.pointer, False)
         self.fixed_image = image
+        self._is_initialized = False
 
     def set_fixed_mask(self, image):
         """
-        Set Fixed ANTsImage Mask for metric
+        Set the fixed image mask, or clear it with None.
         """
+        if image is None:
+            self._metric.clearFixedMask()
+            self.fixed_mask = None
+            self._is_initialized = False
+            return
+
         if not ants.is_image(image):
             raise ValueError('image must be ANTsImage type')
 
@@ -66,6 +73,7 @@ class ANTsImageToImageMetric(object):
 
         self._metric.setFixedImage(image.pointer, True)
         self.fixed_mask = image
+        self._is_initialized = False
 
     def set_moving_image(self, image):
         """
@@ -79,11 +87,18 @@ class ANTsImageToImageMetric(object):
 
         self._metric.setMovingImage(image.pointer, False)
         self.moving_image = image
+        self._is_initialized = False
 
     def set_moving_mask(self, image):
         """
-        Set Fixed ANTsImage Mask for metric
+        Set the moving image mask, or clear it with None.
         """
+        if image is None:
+            self._metric.clearMovingMask()
+            self.moving_mask = None
+            self._is_initialized = False
+            return
+
         if not ants.is_image(image):
             raise ValueError('image must be ANTsImage type')
 
@@ -92,12 +107,15 @@ class ANTsImageToImageMetric(object):
 
         self._metric.setMovingImage(image.pointer, True)
         self.moving_mask = image
+        self._is_initialized = False
 
     def set_sampling(self, strategy='regular', percentage=1.):
+        """Configure regular/random sampling, or use 'none' for dense evaluation."""
         if (self.fixed_image is None) or (self.moving_image is None):
             raise ValueError('must set fixed_image and moving_image before setting sampling')
 
         self._metric.setSampling(strategy, percentage)
+        self._is_initialized = False
 
     def initialize(self):
         if (self.fixed_image is None) or (self.moving_image is None):
@@ -112,14 +130,12 @@ class ANTsImageToImageMetric(object):
         return self._metric.getValue()
 
     def __call__(self, fixed, moving, fixed_mask=None, moving_mask=None, sampling_strategy='regular', sampling_percentage=1.):
+        """Evaluate using the supplied masks; None clears the corresponding mask."""
         self.set_fixed_image(fixed)
         self.set_moving_image(moving)
 
-        if fixed_mask is not None:
-            self.set_fixed_mask(fixed_mask)
-
-        if moving_mask is not None:
-            self.set_moving_mask(moving_mask)
+        self.set_fixed_mask(fixed_mask)
+        self.set_moving_mask(moving_mask)
 
         if (sampling_strategy is not None) or (sampling_percentage is not None):
             self.set_sampling(sampling_strategy, sampling_percentage)
