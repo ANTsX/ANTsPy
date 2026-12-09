@@ -639,28 +639,157 @@ class TestModule_get_neighborhood(unittest.TestCase):
     def test_get_neighborhood_at_voxel_radius(self):
         img = ants.image_read(ants.get_ants_data("r16"))
         arr = img.numpy()
-        # center is 1-based, so (100, 100) is arr[99, 99]
+        # Centers and returned indices use NumPy's zero-based convention.
         retval = ants.get_neighborhood_at_voxel(img, (100, 100), (1, 2))
         self.assertEqual(retval["values"].shape, (15,))
         self.assertEqual(retval["indices"].shape, (15, 2))
         nptest.assert_allclose(retval["values"],
-                               arr[98:101, 97:102].flatten(order="F"))
+                               arr[99:102, 98:103].flatten(order="F"))
         nptest.assert_allclose(retval["indices"][0], [99, 98])
         nptest.assert_allclose(retval["indices"][-1], [101, 102])
 
         # numpy radius and zero radius
         retval = ants.get_neighborhood_at_voxel(img, (100, 100), np.array([0, 0]))
-        nptest.assert_allclose(retval["values"], [arr[99, 99]])
+        nptest.assert_allclose(retval["values"], [arr[100, 100]])
 
         img3d = ants.image_read(ants.get_ants_data("mni"))
         retval = ants.get_neighborhood_at_voxel(img3d, (50, 60, 70), (1, 1, 1))
         nptest.assert_allclose(retval["values"],
-                               img3d.numpy()[48:51, 58:61, 68:71].flatten(order="F"))
+                               img3d.numpy()[49:52, 59:62, 69:72].flatten(order="F"))
 
         with self.assertRaises(ValueError):
             ants.get_neighborhood_at_voxel(img, (100, 100), (-1, 1))
         with self.assertRaises(ValueError):
             ants.get_neighborhood_at_voxel(img, (100, 100), (1.5, 1))
+
+    def test_neighborhood_zero_based_indices_and_physical_points(self):
+        for dimension in (2, 3):
+            shape = (5,) * dimension
+            data = np.arange(np.prod(shape), dtype=np.float32).reshape(shape) + 10
+            direction = np.eye(dimension)
+            direction[:2, :2] = [[0, -1], [1, 0]]
+            img = ants.from_numpy(data, origin=tuple(range(10, 10 + dimension)),
+                                  spacing=tuple(range(2, 2 + dimension)), direction=direction)
+            centers = [(0,) * dimension, (2,) * dimension, (4,) * dimension]
+            for center in centers:
+                with self.subTest(dimension=dimension, center=center):
+                    result = ants.get_neighborhood_at_voxel(img, center, (0,) * dimension)
+                    nptest.assert_array_equal(result['indices'], [center])
+                    nptest.assert_array_equal(result['values'], [data[center]])
+                    point = np.asarray(img.origin) + direction @ (np.asarray(center) * img.spacing)
+                    physical = ants.get_neighborhood_at_voxel(
+                        img, center, (0,) * dimension, physical_coordinates=True)
+                    nptest.assert_allclose(physical['indices'], [point])
+                    nptest.assert_array_equal(physical['values'], result['values'])
+
+                    mask_data = np.zeros(shape, dtype=np.float32)
+                    mask_data[center] = 1
+                    mask = img.new_image_like(mask_data)
+                    result = ants.get_neighborhood_in_mask(img, mask, 0, spatial_info=True)
+                    nptest.assert_array_equal(result['indices'], [center])
+                    nptest.assert_array_equal(result['values'], [[data[center]]])
+                    nptest.assert_array_equal(result['offsets'], np.zeros((1, dimension)))
+                    physical = ants.get_neighborhood_in_mask(
+                        img, mask, 0, spatial_info=True, physical_coordinates=True)
+                    nptest.assert_allclose(physical['indices'], [point])
+                    nptest.assert_array_equal(physical['values'], result['values'])
+
+    def test_neighborhood_physical_offsets_include_direction(self):
+        for dimension in (2, 3, 4):
+            for rotated in (False, True):
+                with self.subTest(dimension=dimension, rotated=rotated):
+                    shape = (5,) * dimension
+                    data = np.arange(np.prod(shape), dtype=np.float32).reshape(shape)
+                    direction = np.eye(dimension)
+                    if rotated:
+                        angle = 0.4
+                        direction[:2, :2] = [[np.cos(angle), -np.sin(angle)],
+                                             [np.sin(angle), np.cos(angle)]]
+                        if dimension > 2:
+                            direction[-1, -1] = -1
+                    img = ants.from_numpy(data, origin=tuple(range(10, 10 + dimension)),
+                                          spacing=tuple(range(2, 2 + dimension)),
+                                          direction=direction)
+                    center = (2,) * dimension
+                    mask_data = np.zeros(shape, dtype=np.float32)
+                    mask_data[center] = 1
+                    mask = img.new_image_like(mask_data)
+                    radius = (1, 2) + (1,) * (dimension - 2)
+                    index = ants.get_neighborhood_in_mask(
+                        img, mask, radius, spatial_info=True, boundary_condition='image')
+                    physical = ants.get_neighborhood_in_mask(
+                        img, mask, radius, spatial_info=True, boundary_condition='image',
+                        physical_coordinates=True)
+                    expected = (direction @ (index['offsets'] * img.spacing).T).T
+                    nptest.assert_allclose(physical['offsets'], expected, atol=1e-6)
+                    neighbors = ants.get_neighborhood_at_voxel(
+                        img, center, radius, physical_coordinates=True)
+                    nptest.assert_allclose(physical['indices'][0] + physical['offsets'],
+                                           neighbors['indices'], atol=1e-5)
+                    nptest.assert_array_equal(physical['values'], index['values'])
+                    nptest.assert_array_equal(physical['values'][:, 0], neighbors['values'])
+
+    def test_neighborhood_gradients_do_not_depend_on_corner_mask(self):
+        for dimension in (2, 3, 4):
+            shape = (7,) * dimension
+            slopes = np.arange(1, dimension + 1, dtype=np.float32)
+            data = np.sum(np.indices(shape) * slopes.reshape((-1,) + (1,) * dimension), axis=0)
+            img = ants.from_numpy(data.astype(np.float32))
+            centers = [(2,) * dimension, (4,) * dimension]
+            mask_data = np.zeros(shape, dtype=np.float32)
+            for center in centers:
+                mask_data[center] = 1
+            mask = img.new_image_like(mask_data)
+            full_mask = img.new_image_like(np.ones(shape, dtype=np.float32))
+            full = ants.get_neighborhood_in_mask(img, full_mask, 1, get_gradient=True)
+            columns = [np.ravel_multi_index(center, shape, order='F') for center in centers]
+            expected = np.repeat(slopes[:, None], len(centers), axis=1)
+            for boundary in (None, 'image', 'mean'):
+                with self.subTest(dimension=dimension, boundary=boundary):
+                    result = ants.get_neighborhood_in_mask(
+                        img, mask, 1, get_gradient=True, boundary_condition=boundary)
+                    nptest.assert_allclose(result['gradients'], expected)
+                    nptest.assert_allclose(result['gradients'], full['gradients'][:, columns])
+                    values = ants.get_neighborhood_in_mask(
+                        img, mask, 1, boundary_condition=boundary)
+                    nptest.assert_allclose(result['values'], values, equal_nan=True)
+
+    def test_neighborhood_small_positive_masks_match_binary_masks(self):
+        for dimension in (2, 3, 4):
+            shape = (5,) * dimension
+            data = (np.indices(shape).sum(axis=0) + 10).astype(np.float32)
+            img = ants.from_numpy(data)
+            for small in (np.finfo(np.float32).tiny, 1e-7, 1e-6):
+                for pattern in ('all', 'mixed'):
+                    mask_data = np.full(shape, small, dtype=np.float32)
+                    if pattern == 'mixed':
+                        mask_data.fill(0)
+                        mask_data[(0,) * dimension] = -1
+                        mask_data[(1,) * dimension] = small
+                        mask_data[(2,) * dimension] = 1e-6
+                        mask_data[(3,) * dimension] = 1
+                    mask = img.new_image_like(mask_data)
+                    binary_mask = img.new_image_like((mask_data > 0).astype(np.float32))
+                    count = np.count_nonzero(mask_data > 0)
+                    for radius in (0, 1):
+                        with self.subTest(dimension=dimension, small=small,
+                                          pattern=pattern, radius=radius):
+                            values = ants.get_neighborhood_in_mask(img, mask, radius)
+                            spatial = ants.get_neighborhood_in_mask(
+                                img, mask, radius, spatial_info=True)
+                            gradient = ants.get_neighborhood_in_mask(
+                                img, mask, radius, get_gradient=True)
+                            reference = ants.get_neighborhood_in_mask(
+                                img, binary_mask, radius, get_gradient=True)
+                            self.assertEqual(values.shape, ((2 * radius + 1) ** dimension, count))
+                            self.assertEqual(gradient['gradients'].shape, (dimension, count))
+                            nptest.assert_allclose(values, spatial['values'], equal_nan=True)
+                            nptest.assert_allclose(values, gradient['values'], equal_nan=True)
+                            nptest.assert_allclose(values, reference['values'], equal_nan=True)
+                            nptest.assert_allclose(gradient['gradients'], reference['gradients'])
+                            if radius == 0:
+                                expected = data.ravel(order='F')[mask_data.ravel(order='F') > 0]
+                                nptest.assert_array_equal(values, expected[None, :])
 
     def test_get_neighborhood_at_voxel_kernel_array(self):
         img = ants.image_read(ants.get_ants_data("r16"))
@@ -670,18 +799,18 @@ class TestModule_get_neighborhood(unittest.TestCase):
         kernel[1, :] = 1
         kernel[:, 1] = 1
         retval = ants.get_neighborhood_at_voxel(img, (100, 100), kernel)
-        expected = {(98, 99), (100, 99), (99, 98), (99, 100), (99, 99)}
-        got = {tuple(int(i) - 1 for i in idx) for idx in retval["indices"]}
+        expected = {(99, 100), (101, 100), (100, 99), (100, 101), (100, 100)}
+        got = {tuple(int(i) for i in idx) for idx in retval["indices"]}
         self.assertEqual(got, expected)
         for value, idx in zip(retval["values"], retval["indices"]):
-            self.assertEqual(value, arr[int(idx[0]) - 1, int(idx[1]) - 1])
+            self.assertEqual(value, arr[int(idx[0]), int(idx[1])])
 
         # asymmetric kernel picks the voxel along the first axis
         kernel = np.zeros((3, 3))
         kernel[2, 1] = 1
         retval = ants.get_neighborhood_at_voxel(img, (100, 100), kernel)
         nptest.assert_allclose(retval["indices"], [[101, 100]])
-        nptest.assert_allclose(retval["values"], [arr[100, 99]])
+        nptest.assert_allclose(retval["values"], [arr[101, 100]])
 
         with self.assertRaises(ValueError):
             ants.get_neighborhood_at_voxel(img, (100, 100), np.ones((2, 3)))

@@ -47,6 +47,8 @@ def get_neighborhood_in_mask(image, mask, radius, physical_coordinates=False,
     get_gradient : boolean
         whether a matrix of gradients (at the center voxel) should be returned in
         addition to the value matrix (WIP)
+        Gradients are evaluated from the input image at each selected center,
+        independently of neighboring mask values and boundary_condition.
 
     Returns
     -------
@@ -73,7 +75,8 @@ def get_neighborhood_in_mask(image, mask, radius, physical_coordinates=False,
                 neighborhood and there is a column for each voxel.
 
             indices : ndarray
-                array provinding the center coordinates for each neighborhood
+                array providing zero-based center indices for each neighborhood,
+                or physical points when physical_coordinates is True
 
             offsets : ndarray
                 array providing the offsets from center for each voxel in a neighborhood
@@ -139,8 +142,8 @@ def get_neighborhood_at_voxel(image, center, kernel, physical_coordinates=False)
         image to get values from.
 
     center : tuple/list
-        indices for neighborhood center. As in ANTsR, these are 1-based, and
-        the returned indices are 1-based as well.
+        zero-based indices for the neighborhood center, matching image.numpy().
+        These remain voxel indices when physical_coordinates is True.
 
     kernel : tuple/list/ndarray
         either a collection of values for neighborhood radius (in voxels),
@@ -159,7 +162,8 @@ def get_neighborhood_at_voxel(image, center, kernel, physical_coordinates=False)
             array of neighborhood values at the voxel
 
         indices : ndarray
-            matrix providing the coordinates for each value
+            matrix providing zero-based voxel indices for each value, or
+            physical points when physical_coordinates is True
 
     Example
     -------
