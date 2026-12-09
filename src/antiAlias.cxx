@@ -23,7 +23,7 @@ AntsImage<itk::Image<float, Dimension>> antiAlias( AntsImage<ImageType> & antsIm
 
   typename ImageType::Pointer itkImage = antsImage.ptr;
 
-  // Take the absolute value of the image
+  // Estimate a surface from the binary mask; return a signed float level set.
   typedef itk::AntiAliasBinaryImageFilter<ImageType, FloatImageType> AntiAliasBinaryImageFilterType;
   typename AntiAliasBinaryImageFilterType::Pointer antiAliasFilter = AntiAliasBinaryImageFilterType::New();
   antiAliasFilter->SetInput( itkImage );
