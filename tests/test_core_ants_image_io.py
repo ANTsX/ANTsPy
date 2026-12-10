@@ -518,13 +518,13 @@ class TestImagesToMatrix(unittest.TestCase):
                     images = [image, image * 2]
                     expected_images = images
                     if shape != target_shape:
-                        target = mask >= 0.5
+                        target = mask.clone('float')
                         expected_images = [
                             ants.resample_image_to_target(img, target, interp_type='gaussian')
                             for img in images
                         ]
 
-                    result = ants.images_to_matrix(images, mask=mask)
+                    result = ants.images_to_matrix(images, mask=mask, resample_interp='gaussian')
 
                     nptest.assert_array_equal(
                         result, [img.numpy().ravel() for img in expected_images]
