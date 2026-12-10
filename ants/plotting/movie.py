@@ -31,6 +31,9 @@ def movie(image, filename=None, writer=None, fps=30):
     Create and save a movie - mp4, gif, etc - of the various
     2D slices of a 3D ants image
 
+    Frames include all nonzero intensities, with up to five surrounding
+    slices on either side. An all-zero image shows the full padded volume.
+
     Try this:
         conda install -c conda-forge ffmpeg
 
@@ -41,11 +44,16 @@ def movie(image, filename=None, writer=None, fps=30):
     >>> ants.movie(mni, filename='~/desktop/movie.mp4')
     """
 
+    if image.dimension != 3:
+        raise ValueError("Input image must have 3 dimensions!")
     image = image.pad_image()
     img_arr = image.numpy()
 
-    minidx = max(0, np.where(image > 0)[0][0] - 5)
-    maxidx = max(image.shape[0], np.where(image > 0)[0][-1] + 5)
+    nonzero = np.flatnonzero(np.any(img_arr != 0, axis=(1, 2)))
+    minidx = max(0, nonzero[0] - 5) if nonzero.size else 0
+    maxidx = min(img_arr.shape[0], nonzero[-1] + 6) if nonzero.size else img_arr.shape[0]
+    intensities = img_arr[img_arr != 0] if nonzero.size else img_arr
+    vmin, vmax = np.quantile(intensities, (0.05, 0.95))
 
     # Creare your figure and axes
     fig, ax = plt.subplots(1)
@@ -54,8 +62,8 @@ def movie(image, filename=None, writer=None, fps=30):
         img_arr[minidx, :, :],
         animated=True,
         cmap="Greys_r",
-        vmin=image.quantile(0.05),
-        vmax=image.quantile(0.95),
+        vmin=vmin,
+        vmax=vmax,
     )
 
     ax.axis("off")
@@ -77,10 +85,9 @@ def movie(image, filename=None, writer=None, fps=30):
         blit=True,
     )
 
-    if writer is None:
-        writer = animation.FFMpegWriter(fps=fps)
-
     if filename is not None:
+        if writer is None:
+            writer = animation.FFMpegWriter(fps=fps)
         filename = os.path.expanduser(filename)
         ani.save(filename, writer=writer)
     else:

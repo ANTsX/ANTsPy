@@ -94,6 +94,11 @@ def plot_ortho(
     overlay : ANTsImage
         image to overlay on base image
 
+    reorient : boolean or string
+        If true, reorient to RPI. A string selects another supported
+        orientation; false keeps the input orientation. Anatomical labels
+        follow the displayed image's orientation.
+
     xyz : list or tuple of 3 integers
         selects index location on which to center display
         if given, solid lines will be drawn to converge at this coordinate.
@@ -248,9 +253,9 @@ def plot_ortho(
     if reorient != False:
         if reorient == True:
             reorient = "RPI"
-        image = image.reorient_image2("RPI")
+        image = image.reorient_image2(reorient)
         if overlay is not None:
-            overlay = overlay.reorient_image2("RPI")
+            overlay = overlay.reorient_image2(reorient)
 
     # handle `slices` argument
     if xyz is None:
@@ -351,6 +356,8 @@ def plot_ortho(
         )
 
         # pad image to have isotropic array dimensions
+        orientation = image.get_orientation()
+        opposite = dict(R="L", L="R", A="P", P="A", I="S", S="I")
         imageReturn = image.clone()
         image = image.numpy()
         overlayReturn = None
@@ -363,7 +370,7 @@ def plot_ortho(
 
         yz_slice = reorient_slice(image[xyz[0], :, :], 0)
         ax = plt.subplot(gs[0, 0])
-        ax.imshow(yz_slice, cmap=cmap, vmin=vmin, vmax=vmax)
+        ax.imshow(yz_slice, cmap=cmap, alpha=alpha, vmin=vmin, vmax=vmax)
         if overlay is not None:
             yz_overlay = reorient_slice(overlay[xyz[0], :, :], 0)
             ax.imshow(yz_overlay, alpha=overlay_alpha, cmap=overlay_cmap, vmin=vminol, vmax=vmaxol )
@@ -379,7 +386,7 @@ def plot_ortho(
             ax.add_line(l)
             l = mlines.Line2D(
                 [xyz_pad, yz_slice.shape[1] - xyz_pad],
-                [yz_slice.shape[1] - xyz[2], yz_slice.shape[1] - xyz[2]],
+                [yz_slice.shape[0] - 1 - xyz[2], yz_slice.shape[0] - 1 - xyz[2]],
                 color=xyz_color,
                 alpha=xyz_alpha,
                 linewidth=xyz_linewidth,
@@ -389,7 +396,7 @@ def plot_ortho(
             ax.text(
                 0.5,
                 0.98,
-                "S",
+                opposite[orientation[2]],
                 horizontalalignment="center",
                 verticalalignment="top",
                 fontsize=20 * figsize,
@@ -399,7 +406,7 @@ def plot_ortho(
             ax.text(
                 0.5,
                 0.02,
-                "I",
+                orientation[2],
                 horizontalalignment="center",
                 verticalalignment="bottom",
                 fontsize=20 * figsize,
@@ -409,7 +416,7 @@ def plot_ortho(
             ax.text(
                 0.98,
                 0.5,
-                "A",
+                opposite[orientation[1]],
                 horizontalalignment="right",
                 verticalalignment="center",
                 fontsize=20 * figsize,
@@ -419,7 +426,7 @@ def plot_ortho(
             ax.text(
                 0.02,
                 0.5,
-                "P",
+                orientation[1],
                 horizontalalignment="left",
                 verticalalignment="center",
                 fontsize=20 * figsize,
@@ -430,7 +437,7 @@ def plot_ortho(
 
         xz_slice = reorient_slice(image[:, xyz[1], :], 1)
         ax = plt.subplot(gs[0, 1])
-        ax.imshow(xz_slice, cmap=cmap, vmin=vmin, vmax=vmax)
+        ax.imshow(xz_slice, cmap=cmap, alpha=alpha, vmin=vmin, vmax=vmax)
         if overlay is not None:
             xz_overlay = reorient_slice(overlay[:, xyz[1], :], 1)
             ax.imshow(xz_overlay, alpha=overlay_alpha, cmap=overlay_cmap, vmin=vminol, vmax=vmaxol )
@@ -438,7 +445,7 @@ def plot_ortho(
         if xyz_lines:
             # add lines
             l = mlines.Line2D(
-                [xz_slice.shape[0] - xyz[0], xz_slice.shape[0] - xyz[0]],
+                [xyz[0], xyz[0]],
                 [xyz_pad, xz_slice.shape[0] - xyz_pad],
                 color=xyz_color,
                 alpha=xyz_alpha,
@@ -447,7 +454,7 @@ def plot_ortho(
             ax.add_line(l)
             l = mlines.Line2D(
                 [xyz_pad, xz_slice.shape[1] - xyz_pad],
-                [xz_slice.shape[1] - xyz[2], xz_slice.shape[1] - xyz[2]],
+                [xz_slice.shape[0] - 1 - xyz[2], xz_slice.shape[0] - 1 - xyz[2]],
                 color=xyz_color,
                 alpha=xyz_alpha,
                 linewidth=xyz_linewidth,
@@ -457,7 +464,7 @@ def plot_ortho(
             ax.text(
                 0.5,
                 0.98,
-                "S",
+                opposite[orientation[2]],
                 horizontalalignment="center",
                 verticalalignment="top",
                 fontsize=20 * figsize,
@@ -467,7 +474,7 @@ def plot_ortho(
             ax.text(
                 0.5,
                 0.02,
-                "I",
+                orientation[2],
                 horizontalalignment="center",
                 verticalalignment="bottom",
                 fontsize=20 * figsize,
@@ -477,7 +484,7 @@ def plot_ortho(
             ax.text(
                 0.98,
                 0.5,
-                "L",
+                opposite[orientation[0]],
                 horizontalalignment="right",
                 verticalalignment="center",
                 fontsize=20 * figsize,
@@ -487,7 +494,7 @@ def plot_ortho(
             ax.text(
                 0.02,
                 0.5,
-                "R",
+                orientation[0],
                 horizontalalignment="left",
                 verticalalignment="center",
                 fontsize=20 * figsize,
@@ -501,7 +508,7 @@ def plot_ortho(
             ax = plt.subplot(gs[1, 1])
         else:
             ax = plt.subplot(gs[0, 2])
-        im = ax.imshow(xy_slice, cmap=cmap, vmin=vmin, vmax=vmax)
+        im = ax.imshow(xy_slice, cmap=cmap, alpha=alpha, vmin=vmin, vmax=vmax)
         if overlay is not None:
             xy_overlay = reorient_slice(overlay[:, :, xyz[2]], 2)
             im = ax.imshow(xy_overlay, alpha=overlay_alpha, cmap=overlay_cmap, vmin=vminol, vmax=vmaxol)
@@ -509,7 +516,7 @@ def plot_ortho(
         if xyz_lines:
             # add lines
             l = mlines.Line2D(
-                [xy_slice.shape[0] - xyz[0], xy_slice.shape[0] - xyz[0]],
+                [xyz[0], xyz[0]],
                 [xyz_pad, xy_slice.shape[0] - xyz_pad],
                 color=xyz_color,
                 alpha=xyz_alpha,
@@ -518,7 +525,7 @@ def plot_ortho(
             ax.add_line(l)
             l = mlines.Line2D(
                 [xyz_pad, xy_slice.shape[1] - xyz_pad],
-                [xy_slice.shape[1] - xyz[1], xy_slice.shape[1] - xyz[1]],
+                [xy_slice.shape[0] - 1 - xyz[1], xy_slice.shape[0] - 1 - xyz[1]],
                 color=xyz_color,
                 alpha=xyz_alpha,
                 linewidth=xyz_linewidth,
@@ -528,7 +535,7 @@ def plot_ortho(
             ax.text(
                 0.5,
                 0.98,
-                "A",
+                opposite[orientation[1]],
                 horizontalalignment="center",
                 verticalalignment="top",
                 fontsize=20 * figsize,
@@ -538,7 +545,7 @@ def plot_ortho(
             ax.text(
                 0.5,
                 0.02,
-                "P",
+                orientation[1],
                 horizontalalignment="center",
                 verticalalignment="bottom",
                 fontsize=20 * figsize,
@@ -548,7 +555,7 @@ def plot_ortho(
             ax.text(
                 0.98,
                 0.5,
-                "L",
+                opposite[orientation[0]],
                 horizontalalignment="right",
                 verticalalignment="center",
                 fontsize=20 * figsize,
@@ -558,7 +565,7 @@ def plot_ortho(
             ax.text(
                 0.02,
                 0.5,
-                "R",
+                orientation[0],
                 horizontalalignment="left",
                 verticalalignment="center",
                 fontsize=20 * figsize,
