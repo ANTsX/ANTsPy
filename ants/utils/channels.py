@@ -49,6 +49,8 @@ def merge_channels(image_list):
             raise ValueError('list may only contain ANTsImage objects')
         if image.pixeltype != inpixeltype:
             raise ValueError('all images must have the same pixeltype')
+        if not ants.image_physical_space_consistency(image_list[0], image):
+            raise ValueError('all images must have the same physical space')
 
     libfn = get_lib_fn('mergeChannels')
     image_ptr = libfn([image.pointer for image in image_list])
