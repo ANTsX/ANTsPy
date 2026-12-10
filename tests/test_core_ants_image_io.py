@@ -210,6 +210,8 @@ class TestModule_ants_image_io(unittest.TestCase):
             dataflat = data.reshape(1,-1)
             mat = np.vstack([dataflat,dataflat]).astype('float32')
             imglist = ants.matrix_to_images(mat, imgmask)
+            for result in imglist:
+                self.assertEqual(result.pixeltype, 'float')
             nptest.assert_allclose((img*imgmask).numpy(), imglist[0].numpy())
             nptest.assert_allclose((img*imgmask).numpy(), imglist[1].numpy())
             self.assertTrue(ants.image_physical_space_consistency(img,imglist[0]))
@@ -229,6 +231,7 @@ class TestModule_ants_image_io(unittest.TestCase):
             mat = np.stack([arr,arr2])
             imglist = ants.matrix_to_images(mat, imgmask)
             for im in imglist:
+                self.assertEqual(im.pixeltype, 'float')
                 self.assertTrue(ants.allclose(im, imgmask*img))
                 self.assertTrue(ants.image_physical_space_consistency(im, imgmask))
 
@@ -239,6 +242,29 @@ class TestModule_ants_image_io(unittest.TestCase):
             #    arr2 = arr.copy()
             #    mat = np.stack([arr,arr2])
             #    imglist = ants.matrix_to_images(mat, img)
+
+    def test_matrix_to_images_pixeltype(self):
+        dtypes = {'unsigned char': np.uint8, 'unsigned int': np.uint32,
+                  'float': np.float32, 'double': np.float64}
+        for shape in ((3, 4), (3, 4, 2)):
+            mask_data = (np.indices(shape).sum(axis=0) % 3 == 0).astype(np.float32)
+            count = np.count_nonzero(mask_data)
+            matrix = np.stack([np.arange(count) + 0.25, np.arange(count) + 1 + 2**-30])
+            for mask_pixeltype in ('unsigned char', 'double'):
+                mask = ants.from_numpy(mask_data, pixeltype=mask_pixeltype,
+                                       origin=tuple(range(len(shape))),
+                                       spacing=tuple(1 + i / 2 for i in range(len(shape))))
+                for pixeltype in (None, 'float', 'double', 'unsigned char', 'unsigned int'):
+                    with self.subTest(shape=shape, mask_pixeltype=mask_pixeltype, pixeltype=pixeltype):
+                        kwargs = {} if pixeltype is None else {'pixeltype': pixeltype}
+                        results = ants.matrix_to_images(matrix, mask, **kwargs)
+                        expected_pixeltype = 'float' if pixeltype is None else pixeltype
+                        self.assertEqual(len(results), len(matrix))
+                        for row, result in zip(matrix, results):
+                            self.assertEqual(result.pixeltype, expected_pixeltype)
+                            self.assertEqual(result.numpy().dtype, np.dtype(dtypes[expected_pixeltype]))
+                            nptest.assert_array_equal(result[mask], row.astype(dtypes[expected_pixeltype]))
+                            self.assertTrue(ants.image_physical_space_consistency(result, mask))
 
     def test_images_to_matrix(self):
         # def images_to_matrix(image_list, mask=None, sigma=None, epsilon=0):
@@ -253,6 +279,7 @@ class TestModule_ants_image_io(unittest.TestCase):
             # go back to images
             imglist2 = ants.matrix_to_images(imgmat, mask)
             for i1,i2 in zip(imglist,imglist2):
+                self.assertEqual(i2.pixeltype, 'float')
                 self.assertTrue(ants.image_physical_space_consistency(i1,i2))
                 nptest.assert_allclose(i1.numpy()*mask.numpy(),i2.numpy())
 

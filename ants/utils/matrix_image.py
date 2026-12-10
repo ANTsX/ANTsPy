@@ -56,7 +56,7 @@ def matrix_to_timeseries(image, matrix, mask=None):
     return newImage
 
 
-def matrix_to_images(data_matrix, mask):
+def matrix_to_images(data_matrix, mask, pixeltype='float'):
     """
     Unmasks rows of a matrix and writes as images
 
@@ -71,6 +71,9 @@ def matrix_to_images(data_matrix, mask):
     mask : ANTsImage
         image containing a binary mask. Rows of the matrix are
         unmasked and written as images. The mask defines the output image space
+
+    pixeltype : string
+        pixeltype of the output images. Default is float.
 
     Returns
     -------
@@ -101,7 +104,7 @@ def matrix_to_images(data_matrix, mask):
 
     imagelist = []
     for i in range(numimages):
-        img = mask.clone()
+        img = mask.clone(pixeltype)
         img[mask >= 0.5] = data_matrix[i, :]
         imagelist.append(img)
     return imagelist
@@ -112,7 +115,7 @@ images_from_matrix = matrix_to_images
 
 def images_to_matrix(image_list, mask=None, sigma=None, epsilon=0.5):
     """
-    Read images into rows of a matrix, given a mask. 
+    Read images into rows of a matrix, given a mask.
 
     ANTsR function: `imagesToMatrix`
 
