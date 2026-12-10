@@ -8,9 +8,12 @@ __all__ = ['image_physical_space_consistency',
 @image_method
 def image_physical_space_consistency(image1, image2, tolerance=1e-2, datatype=False):
     """
-    Check if two or more ANTsImage objects occupy the same physical space
-
+    Check if two or more ANTsImage objects occupy the same physical space.
     ANTsR function: `antsImagePhysicalSpaceConsistency`
+
+    This checks that the images have the same dimension, shape, spacing, origin, and direction.
+    The spacing and origin checks are performed with a specified tolerance.
+    If `datatype` is set to True, the pixel type and number of components are also checked for consistency.
 
     Arguments
     ---------
@@ -20,7 +23,7 @@ def image_physical_space_consistency(image1, image2, tolerance=1e-2, datatype=Fa
     tolerance : float
         tolerance when checking origin and spacing
 
-    data_type : boolean
+    datatype : boolean, optional
         If true, also check that the image data types are the same
 
     Returns
@@ -30,6 +33,9 @@ def image_physical_space_consistency(image1, image2, tolerance=1e-2, datatype=Fa
     """
     images = [image1, image2]
 
+    if len(images) < 2:
+        raise ValueError('At least two images must be provided for comparison')
+
     img1 = images[0]
     for img2 in images[1:]:
         if (not ants.is_image(img1)) or (not ants.is_image(img2)):
@@ -37,6 +43,10 @@ def image_physical_space_consistency(image1, image2, tolerance=1e-2, datatype=Fa
 
         # image dimension check
         if img1.dimension != img2.dimension:
+            return False
+
+        # image shape check
+        if img1.shape != img2.shape:
             return False
 
         # image spacing check
@@ -54,11 +64,10 @@ def image_physical_space_consistency(image1, image2, tolerance=1e-2, datatype=Fa
         if not origin_diff:
             return False
 
-        # data type
+        # data type - checks both pixel and vector components are equal
         if datatype == True:
             if img1.pixeltype != img2.pixeltype:
                 return False
-
             if img1.components != img2.components:
                 return False
 
