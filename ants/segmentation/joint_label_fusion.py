@@ -15,7 +15,7 @@ import re
 import math
 
 import ants
-from ants.internal import get_lib_fn, get_pointer_string, process_arguments
+from ants.internal import get_lib_fn, get_pointer_string, is_integer, process_arguments
 
 
 def joint_label_fusion(
@@ -56,7 +56,8 @@ def joint_label_fusion(
         image to be approximated
 
     target_image_mask : ANTsImage
-        mask with value 1
+        mask with value 1. The effective mask must be nonempty, including after
+        exclusions requested by no_zeroes.
 
     atlas_list : list of ANTsImage types
         list containing intensity images
@@ -64,11 +65,16 @@ def joint_label_fusion(
     beta : scalar
         weight sharpness, default to 2
 
-    rad : scalar
-        neighborhood radius, default to 2
+    rad : nonnegative integer or list/tuple/1D ndarray of nonnegative integers
+        neighborhood radius, default to 2. A scalar or one-element sequence
+        applies the same radius to every axis. Otherwise supply one radius per
+        image dimension.
 
     label_list : list of ANTsImage types (optional)
         list containing images with segmentation labels
+        When supplied, at least one nonzero atlas label must occur within the
+        effective target mask. Otherwise ValueError is raised. Omit label_list
+        for intensity-only fusion.
 
     rho : scalar
         ridge penalty increases robustness to outliers but also makes image converge to average
@@ -156,13 +162,24 @@ def joint_label_fusion(
         if no_zeroes:
             for label in label_list:
                 target_image_mask[label == 0] = 0
+
+    if not np.any(target_image_mask.numpy() != 0):
+        message = 'target_image_mask is empty.'
+        if no_zeroes:
+            message += ' no_zeroes=True may have excluded every voxel with a zero atlas label.'
+        raise ValueError(message)
+
+    if not doJif:
         inlabs = set()
         for label in label_list:
             values = np.unique(label[(target_image_mask != 0) * (label != 0)])
             inlabs = inlabs.union(values)
         inlabs = sorted(inlabs)
-        maxLab = max(inlabs)
+        if not inlabs:
+            raise ValueError('No nonzero atlas labels were found within target_image_mask. '
+                             'For intensity-only fusion, omit label_list.')
         if max_lab_plus_one:
+            maxLab = max(inlabs)
             for label in label_list:
                 label[label == 0] = maxLab + 1
         mymask = target_image_mask.clone()
@@ -212,15 +229,21 @@ def joint_label_fusion(
         outs = get_pointer_string(outimgi)
 
     mymask = mymask.clone(segpixtype)
-    if (not isinstance(rad, (tuple, list))) or (len(rad) == 1):
-        myrad = [rad] * mydim
+    if is_integer(rad):
+        myrad = (rad,) * mydim
+    elif isinstance(rad, (tuple, list)) or (isinstance(rad, np.ndarray) and rad.ndim == 1):
+        myrad = tuple(rad)
+        if len(myrad) == 1:
+            myrad = myrad * mydim
     else:
-        myrad = rad
+        raise ValueError('rad must be a nonnegative integer or a one-dimensional list, tuple, or NumPy array')
 
     if len(myrad) != mydim:
-        raise ValueError("path radius dimensionality must equal image dimensionality")
+        raise ValueError('patch radius must have one value or one value per image dimension')
+    if any(not is_integer(radius) or radius < 0 for radius in myrad):
+        raise ValueError('rad must contain nonnegative integers; booleans are not supported')
 
-    myrad = "x".join([str(mr) for mr in myrad])
+    myrad = "x".join(str(int(radius)) for radius in myrad)
     vnum = 1 if verbose else 0
     nnum = 1 if nonnegative else 0
     mypc = "MSQ"
