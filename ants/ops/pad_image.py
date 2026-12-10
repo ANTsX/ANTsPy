@@ -18,7 +18,8 @@ def pad_image(image, shape=None, pad_width=None, value=0.0, return_padvals=False
     ---------
     image : ANTsImage
         image to pad. Multicomponent images are padded channel by channel,
-        preserving the pixel type and RGB status.
+        preserving RGB status. Double inputs are processed and returned as
+        float32; other pixel types are preserved.
 
     shape : tuple
         - if shape is given, the image will be padded in each dimension
@@ -52,16 +53,19 @@ def pad_image(image, shape=None, pad_width=None, value=0.0, return_padvals=False
     >>> mni4 = ants.pad_image(mni, pad_width=(4,4,4))
     """
     if image.has_components:
+        is_rgb = image.is_rgb
+        if is_rgb:
+            image = ants.rgb_to_vector(image)
         padded = [pad_image(img, shape=shape, pad_width=pad_width, value=value, return_padvals=True)
                   for img in ants.split_channels(image)]
         new_image = ants.merge_channels([p[0] for p in padded])
-        if image.is_rgb:
+        if is_rgb:
             new_image = ants.vector_to_rgb(new_image)
         if return_padvals:
             return new_image, padded[0][1], padded[0][2]
         return new_image
 
-    inpixeltype = image.pixeltype
+    inpixeltype = 'float' if image.pixeltype == 'double' else image.pixeltype
     ndim = image.dimension
     if image.pixeltype != 'float':
         image = image.clone('float')
