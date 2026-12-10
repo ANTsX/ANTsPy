@@ -110,9 +110,9 @@ def matrix_to_images(data_matrix, mask):
 images_from_matrix = matrix_to_images
 
 
-def images_to_matrix(image_list, mask=None, sigma=None, epsilon=0.5):
+def images_to_matrix(image_list, mask=None, sigma=None, epsilon=0.5, resample_interp="linear"):
     """
-    Read images into rows of a matrix, given a mask. 
+    Read images into rows of a matrix, given a mask.
 
     ANTsR function: `imagesToMatrix`
 
@@ -132,6 +132,10 @@ def images_to_matrix(image_list, mask=None, sigma=None, epsilon=0.5):
 
     epsilon : scalar
         threshold for mask, values >= epsilon are included in the mask.
+
+    resample_interp : string
+        interpolation type for resampling images to mask grid. Any interpolator supported by
+        :func:`ants.resample_image_to_target` is valid. Default is linear.
 
     Returns
     -------
@@ -155,13 +159,16 @@ def images_to_matrix(image_list, mask=None, sigma=None, epsilon=0.5):
     mask_arr = mask.numpy() >= epsilon
     num_voxels = np.sum(mask_arr)
 
+    # need a float image in case we have to resample
+    resample_target = mask_thresh.clone('float')
+
     data_matrix = np.empty((num_images, num_voxels))
     do_smooth = sigma is not None
     for i, img in enumerate(image_list):
         if do_smooth:
             img = ants.smooth_image(img, sigma, sigma_in_physical_coordinates=True)
         if img.shape != mask_thresh.shape:
-            img = ants.resample_image_to_target(img, mask_thresh, 2)
+            img = ants.resample_image_to_target(img, resample_target, interp_type=resample_interp)
         data_matrix[i, :] = img[mask_thresh]
     return data_matrix
 
