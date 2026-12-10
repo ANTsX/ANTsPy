@@ -1913,15 +1913,22 @@ class TestModule_convert_nibabel(unittest.TestCase):
     def test_from_nibabel_pixeltype_names(self):
         # Documented pixeltype values are the ITK names accepted by
         # from_nibabel_nifti, not NumPy dtype names (Copilot review on #962).
-        # Note: "double" converts without error, but ants.from_numpy
-        # downgrades float64 to float32 (pre-existing ANTsPy behavior),
-        # so only the first three names keep their exact pixeltype.
-        for pixeltype in ("unsigned char", "unsigned int", "float"):
+        # "double" keeps float64: the pixeltype is passed through to
+        # ants.from_numpy (maintainer review on #962, cookpa).
+        itk_to_np = {
+            "unsigned char": np.uint8,
+            "unsigned int": np.uint32,
+            "float": np.float32,
+            "double": np.float64,
+        }
+        for pixeltype in ("unsigned char", "unsigned int", "float", "double"):
             ants_img = ants.from_nibabel(self.img, pixeltype=pixeltype)
             self.assertEqual(ants_img.pixeltype, pixeltype)
             self.assertTrue(np.allclose(ants_img.spacing, self.img.header.get_zooms(), atol=1e-5))
-        ants_img = ants.from_nibabel(self.img, pixeltype="double")
-        self.assertTrue(np.allclose(self.img.get_fdata(), ants_img.numpy(), atol=1e-5))
+            # Values match the data cast to the requested type (integer
+            # types truncate by design; float/double are exact here).
+            expected = self.img.get_fdata().astype(itk_to_np[pixeltype])
+            self.assertTrue(np.allclose(expected, ants_img.numpy(), atol=1e-5))
         for pixeltype in ("uint8", "uint32", "float32", "float64"):
             with self.assertRaises(ValueError):
                 ants.from_nibabel(self.img, pixeltype=pixeltype)

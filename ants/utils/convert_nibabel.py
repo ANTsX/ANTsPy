@@ -134,9 +134,9 @@ def from_nibabel(
     pixeltype : str
         Pixel type for the output ANTsPy image. One of "unsigned char",
         "unsigned int", "float", "double" (the ITK type names accepted
-        by :func:`from_nibabel_nifti`). Note "double" is accepted but the
-        image is stored as float, since ``ants.from_numpy`` downgrades
-        float64 data to float32.
+        by :func:`from_nibabel_nifti`). "double" keeps the image in
+        float64: the pixeltype is passed through to
+        ``ants.from_numpy``.
 
     Returns
     -------

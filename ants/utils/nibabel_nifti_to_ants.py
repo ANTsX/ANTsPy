@@ -121,7 +121,8 @@ def from_nibabel_nifti( nib_image, deshear_threshold=1e-6, max_angle_deviation=0
         origin = origin,
         spacing = spacing,
         direction = direction,
-        has_components = has_components)
+        has_components = has_components,
+        pixeltype = pixeltype)
 
     return ants_img
 
