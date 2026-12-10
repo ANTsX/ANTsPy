@@ -17,7 +17,9 @@ def pad_image(image, shape=None, pad_width=None, value=0.0, return_padvals=False
     Arguments
     ---------
     image : ANTsImage
-        image to pad
+        image to pad. Multicomponent images are padded channel by channel,
+        preserving RGB status. Double inputs are processed and returned as
+        float32; other pixel types are preserved.
 
     shape : tuple
         - if shape is given, the image will be padded in each dimension
@@ -33,8 +35,12 @@ def pad_image(image, shape=None, pad_width=None, value=0.0, return_padvals=False
         (e.g., [(0,4),(0,4),(0,4)]), then the image will be
         padded unevenly on the different sides
 
-    pad_value : scalar
+    value : scalar
         value with which image will be padded
+
+    return_padvals : bool
+        If True, return (padded_image, lower_pad_vals, upper_pad_vals), with
+        padding widths for the spatial dimensions only.
 
     Example
     -------
@@ -46,7 +52,20 @@ def pad_image(image, shape=None, pad_width=None, value=0.0, return_padvals=False
     >>> mni3 = ants.pad_image(mni, pad_width=[(0,4),(0,4),(0,4)])
     >>> mni4 = ants.pad_image(mni, pad_width=(4,4,4))
     """
-    inpixeltype = image.pixeltype
+    if image.has_components:
+        is_rgb = image.is_rgb
+        if is_rgb:
+            image = ants.rgb_to_vector(image)
+        padded = [pad_image(img, shape=shape, pad_width=pad_width, value=value, return_padvals=True)
+                  for img in ants.split_channels(image)]
+        new_image = ants.merge_channels([p[0] for p in padded])
+        if is_rgb:
+            new_image = ants.vector_to_rgb(new_image)
+        if return_padvals:
+            return new_image, padded[0][1], padded[0][2]
+        return new_image
+
+    inpixeltype = 'float' if image.pixeltype == 'double' else image.pixeltype
     ndim = image.dimension
     if image.pixeltype != 'float':
         image = image.clone('float')

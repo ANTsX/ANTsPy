@@ -358,6 +358,89 @@ class TestModule_crop_image(unittest.TestCase):
         # full image not float
         cropped = ants.crop_image(fi, mask.clone("unsigned int"), 1)
 
+    def test_decrop_image_multichannel(self):
+        for shape in ((5, 7), (5, 7, 9)):
+            ndim = len(shape)
+            for dtype in (np.uint8, np.uint32, np.float32, np.float64):
+                with self.subTest(shape=shape, dtype=dtype):
+                    fi = ants.from_numpy(
+                        np.arange(np.prod(shape)).reshape(shape).astype(dtype),
+                        origin=tuple(range(10, 10 + ndim)),
+                        spacing=tuple(range(2, 2 + ndim)),
+                        direction=np.diag([-1] + [1] * (ndim - 1)),
+                        pixeltype=np.dtype(dtype).name)
+                    second = fi.clone()
+                    second.view()[:] += 10
+                    fi2 = ants.merge_channels([fi, second])
+                    self.assertEqual(fi2.dtype, np.dtype(dtype).name)
+                    cropped = ants.crop_indices(fi2, (1,) * ndim, tuple(s - 1 for s in shape))
+                    cropped[:] = 7
+                    for full in (fi2, fi):
+                        decropped = ants.decrop_image(cropped, full)
+                        self.assertEqual(decropped.numpy().shape, shape + (2,))
+                        expected = full.numpy().copy() if full.has_components else np.stack([full.numpy()] * 2, axis=-1)
+                        expected[(slice(1, -1),) * ndim + (slice(None),)] = 7
+                        assert_same_image(decropped, ants.from_numpy(
+                            expected, origin=fi.origin, spacing=fi.spacing,
+                            direction=fi.direction, has_components=True,
+                            pixeltype='float' if fi.pixeltype == 'double' else fi.pixeltype))
+
+        with self.assertRaises(ValueError):
+            ants.decrop_image(cropped, ants.merge_channels([fi, fi, fi]))
+
+    def test_decrop_image_double_returns_float32(self):
+        for shape in ((5, 7), (5, 7, 9)):
+            ndim = len(shape)
+            data = np.full(shape, 1 + 2**-30, dtype=np.float64)
+            full = ants.from_numpy(data, pixeltype='double')
+            crop_data = np.full((2,) * ndim, 2 + 2**-29, dtype=np.float64)
+            crop = ants.from_numpy(crop_data, origin=(1,) * ndim, pixeltype='double')
+            for components in (1, 2):
+                with self.subTest(shape=shape, components=components):
+                    source = crop if components == 1 else ants.merge_channels([crop] * components)
+                    destination = full if components == 1 else ants.merge_channels([full] * components)
+                    result = ants.decrop_image(source, destination)
+                    expected = data.astype(np.float32)
+                    expected[(slice(1, 3),) * ndim] = crop_data.astype(np.float32)
+                    if components > 1:
+                        expected = np.stack([expected] * components, axis=-1)
+                    self.assertEqual(result.pixeltype, 'float')
+                    nptest.assert_array_equal(result.numpy(), expected)
+                    self.assertEqual(source.pixeltype, 'double')
+                    self.assertEqual(destination.pixeltype, 'double')
+
+    def test_decrop_image_rejects_scalar_crop_with_multichannel_destination(self):
+        fi = ants.from_numpy(np.ones((5, 7), dtype=np.float32))
+        cropped = ants.crop_indices(fi, (1, 1), (4, 6))
+        for count in (1, 2):
+            with self.subTest(components=count), self.assertRaisesRegex(ValueError, 'scalar full_image'):
+                ants.decrop_image(cropped, ants.merge_channels([fi] * count))
+
+    def test_decrop_image_rgb(self):
+        for shape in ((5, 7), (5, 7, 9)):
+            ndim = len(shape)
+            direction = np.eye(ndim)
+            direction[:2, :2] = [[0, -1], [1, 0]]
+            rgb = ants.from_numpy(
+                np.arange(np.prod(shape) * 3).reshape(shape + (3,)).astype(np.uint8),
+                origin=tuple(range(10, 10 + ndim)), spacing=tuple(range(2, 2 + ndim)),
+                direction=direction, is_rgb=True)
+            vector = rgb.rgb_to_vector()
+            cropped = ants.crop_indices(vector, (1,) * ndim, tuple(s - 1 for s in shape))
+            cropped.view()[:] = 7
+            scalar = ants.split_channels(vector)[0]
+            for crop in (cropped, cropped.vector_to_rgb()):
+                for full in (rgb, vector, scalar):
+                    with self.subTest(shape=shape, crop_rgb=crop.is_rgb, full_rgb=full.is_rgb,
+                                      full_components=full.components):
+                        result = ants.decrop_image(crop, full)
+                        expected = full.numpy() if full.has_components else np.stack([full.numpy()] * 3, axis=-1)
+                        expected[(slice(1, -1),) * ndim + (slice(None),)] = 7
+                        self.assertEqual(result.is_rgb, crop.is_rgb)
+                        assert_same_image(result, ants.from_numpy(
+                            expected, origin=rgb.origin, spacing=rgb.spacing,
+                            direction=rgb.direction, has_components=True, is_rgb=crop.is_rgb))
+
 class TestModule_pad_image(unittest.TestCase):
     def setUp(self):
         self.img2d = ants.image_read(ants.get_ants_data("r16"))
@@ -395,6 +478,74 @@ class TestModule_pad_image(unittest.TestCase):
         self.assertSequenceEqual(padded.shape, (img.shape[0] + 4, img.shape[1] + 8, img.shape[2] + 12))
         self.assertSequenceEqual(img.origin, padded.origin)
 
+    def test_pad_image_multichannel(self):
+        for shape in ((5, 7), (5, 7, 9)):
+            ndim = len(shape)
+            for dtype in (np.uint8, np.uint32, np.float32, np.float64):
+                img = ants.from_numpy(np.arange(np.prod(shape)).reshape(shape).astype(dtype),
+                                      origin=tuple(range(10, 10 + ndim)),
+                                      spacing=tuple(range(2, 2 + ndim)),
+                                      direction=np.diag([-1] + [1] * (ndim - 1)),
+                                      pixeltype=np.dtype(dtype).name)
+                second = img.clone()
+                second.view()[:] += 10
+                img2 = ants.merge_channels([img, second])
+                self.assertEqual(img2.dtype, np.dtype(dtype).name)
+                for kwargs in ({'pad_width': [(1, 2)] * ndim, 'value': 7},
+                               {'shape': tuple(s + 3 for s in shape)}, {}):
+                    with self.subTest(shape=shape, dtype=dtype, kwargs=kwargs):
+                        padded, lower, upper = ants.pad_image(img2, return_padvals=True, **kwargs)
+                        self.assertEqual(padded.numpy().shape, padded.shape + (2,))
+                        self.assertEqual(padded.pixeltype, 'float' if img2.pixeltype == 'double' else img2.pixeltype)
+                        expected_data = np.pad(img2.numpy(), list(zip(lower, upper)) + [(0, 0)],
+                                               constant_values=kwargs.get('value', 0))
+                        nptest.assert_array_equal(padded.numpy(), expected_data)
+                        for channel, original in zip(ants.split_channels(padded), ants.split_channels(img2)):
+                            expected, lo, hi = ants.pad_image(original, return_padvals=True, **kwargs)
+                            self.assertEqual((lower, upper), (lo, hi))
+                            assert_same_image(channel, expected)
+
+                        assert_same_image(ants.pad_image(img2, **kwargs), padded)
+
+    def test_pad_image_double_returns_float32(self):
+        for shape in ((5, 7), (5, 7, 9)):
+            ndim = len(shape)
+            data = np.full(shape, 1 + 2**-30, dtype=np.float64)
+            image = ants.from_numpy(data, pixeltype='double')
+            value = 2 + 2**-29
+            for components in (1, 2):
+                with self.subTest(shape=shape, components=components):
+                    source = image if components == 1 else ants.merge_channels([image] * components)
+                    padded = ants.pad_image(source, pad_width=[(1, 2)] * ndim, value=value)
+                    expected = np.pad(data.astype(np.float32), [(1, 2)] * ndim,
+                                      constant_values=np.float32(value))
+                    if components > 1:
+                        expected = np.stack([expected] * components, axis=-1)
+                    self.assertEqual(padded.pixeltype, 'float')
+                    nptest.assert_array_equal(padded.numpy(), expected)
+                    self.assertEqual(source.pixeltype, 'double')
+
+    def test_pad_image_rgb(self):
+        for shape in ((5, 7), (5, 7, 9)):
+            ndim = len(shape)
+            direction = np.eye(ndim)
+            direction[:2, :2] = [[0, -1], [1, 0]]
+            rgb = ants.from_numpy(
+                np.arange(np.prod(shape) * 3).reshape(shape + (3,)).astype(np.uint8),
+                origin=tuple(range(10, 10 + ndim)), spacing=tuple(range(2, 2 + ndim)),
+                direction=direction, is_rgb=True)
+            widths = [(1, 2), (3, 4)] + [(2, 1)] * (ndim - 2)
+            with self.subTest(shape=shape):
+                padded, lower, upper = ants.pad_image(rgb, pad_width=widths, value=7, return_padvals=True)
+                self.assertTrue(padded.is_rgb)
+                self.assertEqual(lower, [p[0] for p in widths])
+                self.assertEqual(upper, [p[1] for p in widths])
+                nptest.assert_array_equal(padded.numpy(), np.pad(rgb.numpy(), widths + [(0, 0)],
+                                                               constant_values=7))
+                for actual, original in zip(ants.split_channels(padded.rgb_to_vector()),
+                                            ants.split_channels(rgb.rgb_to_vector())):
+                    assert_same_image(actual, ants.pad_image(original, pad_width=widths, value=7))
+                assert_same_image(ants.pad_image(rgb, pad_width=widths, value=7), padded)
 
 class TestModule_denoise_image(unittest.TestCase):
     def setUp(self):
