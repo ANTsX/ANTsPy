@@ -359,21 +359,47 @@ class TestModule_crop_image(unittest.TestCase):
         cropped = ants.crop_image(fi, mask.clone("unsigned int"), 1)
 
     def test_decrop_image_multichannel(self):
-        fi = ants.image_read(ants.get_ants_data("r16"))
-        fi2 = ants.merge_channels([fi, fi * 2])
-        cropped = ants.crop_indices(fi2, (10, 10), (100, 100))
-        for full in (fi2, fi):
-            decropped = ants.decrop_image(cropped, full)
-            self.assertTrue(decropped.has_components)
-            self.assertEqual(decropped.components, 2)
-            self.assertEqual(decropped.shape, fi.shape)
-            for k, channel in enumerate(ants.split_channels(decropped)):
-                full_channel = full if not full.has_components else ants.split_channels(full)[k]
-                expected = ants.decrop_image(ants.split_channels(cropped)[k], full_channel)
-                nptest.assert_allclose(channel.numpy(), expected.numpy())
+        for shape in ((5, 7), (5, 7, 9)):
+            ndim = len(shape)
+            for dtype in (np.uint8, np.uint32, np.float32, np.float64):
+                with self.subTest(shape=shape, dtype=dtype):
+                    fi = ants.from_numpy(
+                        np.arange(np.prod(shape)).reshape(shape).astype(dtype),
+                        origin=tuple(range(10, 10 + ndim)),
+                        spacing=tuple(range(2, 2 + ndim)),
+                        direction=np.diag([-1] + [1] * (ndim - 1)))
+                    fi2 = ants.merge_channels([fi, fi + 10])
+                    cropped = ants.crop_indices(fi2, (1,) * ndim, tuple(s - 1 for s in shape))
+                    cropped[:] = 7
+                    for full in (fi2, fi):
+                        decropped = ants.decrop_image(cropped, full)
+                        self.assertEqual(decropped.numpy().shape, shape + (2,))
+                        expected = full.numpy().copy() if full.has_components else np.stack([full.numpy()] * 2, axis=-1)
+                        expected[(slice(1, -1),) * ndim + (slice(None),)] = 7
+                        assert_same_image(decropped, fi2.new_image_like(expected))
 
         with self.assertRaises(ValueError):
             ants.decrop_image(cropped, ants.merge_channels([fi, fi, fi]))
+
+    def test_decrop_image_rejects_scalar_crop_with_multichannel_destination(self):
+        fi = ants.from_numpy(np.ones((5, 7), dtype=np.float32))
+        cropped = ants.crop_indices(fi, (1, 1), (4, 6))
+        for count in (1, 2):
+            with self.subTest(components=count), self.assertRaisesRegex(ValueError, 'scalar full_image'):
+                ants.decrop_image(cropped, ants.merge_channels([fi] * count))
+
+    def test_decrop_image_rgb(self):
+        rgb = ants.from_numpy(np.arange(105, dtype=np.uint8).reshape(5, 7, 3),
+                              origin=(10, 20), spacing=(2, 3),
+                              direction=np.array([[0, -1], [1, 0]]), is_rgb=True)
+        cropped = ants.crop_indices(rgb, (1, 2), (4, 6)).vector_to_rgb()
+        cropped.view()[:] = 7
+        result = ants.decrop_image(cropped, rgb)
+        expected = rgb.numpy()
+        expected[1:4, 2:6, :] = 7
+        self.assertTrue(result.is_rgb)
+        assert_same_image(result, ants.from_numpy(expected, origin=rgb.origin,
+                          spacing=rgb.spacing, direction=rgb.direction, is_rgb=True))
 
 class TestModule_pad_image(unittest.TestCase):
     def setUp(self):
@@ -413,22 +439,44 @@ class TestModule_pad_image(unittest.TestCase):
         self.assertSequenceEqual(img.origin, padded.origin)
 
     def test_pad_image_multichannel(self):
-        img = self.img2d.clone()
-        img2 = ants.merge_channels([img, img * 2])
-        padded = ants.pad_image(img2, pad_width=[(1, 2), (3, 4)])
-        self.assertTrue(padded.has_components)
-        self.assertEqual(padded.components, 2)
-        self.assertEqual(padded.shape, (img.shape[0] + 3, img.shape[1] + 7))
-        expected = ants.pad_image(img, pad_width=[(1, 2), (3, 4)])
-        self.assertSequenceEqual(padded.origin, expected.origin)
-        for k, channel in enumerate(ants.split_channels(padded)):
-            nptest.assert_allclose(channel.numpy(), expected.numpy() * (k + 1))
+        for shape in ((5, 7), (5, 7, 9)):
+            ndim = len(shape)
+            for dtype in (np.uint8, np.uint32, np.float32, np.float64):
+                img = ants.from_numpy(np.arange(np.prod(shape)).reshape(shape).astype(dtype),
+                                      origin=tuple(range(10, 10 + ndim)),
+                                      spacing=tuple(range(2, 2 + ndim)),
+                                      direction=np.diag([-1] + [1] * (ndim - 1)))
+                img2 = ants.merge_channels([img, img + 10])
+                for kwargs in ({'pad_width': [(1, 2)] * ndim, 'value': 7},
+                               {'shape': tuple(s + 3 for s in shape)}, {}):
+                    with self.subTest(shape=shape, dtype=dtype, kwargs=kwargs):
+                        padded, lower, upper = ants.pad_image(img2, return_padvals=True, **kwargs)
+                        self.assertEqual(padded.numpy().shape, padded.shape + (2,))
+                        self.assertEqual(padded.pixeltype, img2.pixeltype)
+                        expected_data = np.pad(img2.numpy(), list(zip(lower, upper)) + [(0, 0)],
+                                               constant_values=kwargs.get('value', 0))
+                        nptest.assert_array_equal(padded.numpy(), expected_data)
+                        for channel, original in zip(ants.split_channels(padded), ants.split_channels(img2)):
+                            expected, lo, hi = ants.pad_image(original, return_padvals=True, **kwargs)
+                            self.assertEqual((lower, upper), (lo, hi))
+                            assert_same_image(channel, expected)
 
-        padded, lower, upper = ants.pad_image(img2, shape=(300, 300), return_padvals=True)
-        self.assertEqual(padded.shape, (300, 300))
-        self.assertEqual(lower, [22, 22])
-        self.assertEqual(upper, [22, 22])
+                        assert_same_image(ants.pad_image(img2, **kwargs), padded)
 
+    def test_pad_image_rgb(self):
+        rgb = ants.from_numpy(np.arange(105, dtype=np.uint8).reshape(5, 7, 3),
+                              origin=(10, 20), spacing=(2, 3),
+                              direction=np.array([[0, -1], [1, 0]]), is_rgb=True)
+        padded, lower, upper = ants.pad_image(rgb, pad_width=[(1, 2), (3, 4)],
+                                            value=7, return_padvals=True)
+        self.assertTrue(padded.is_rgb)
+        self.assertEqual(lower, [1, 3])
+        self.assertEqual(upper, [2, 4])
+        nptest.assert_array_equal(padded.numpy(), np.pad(rgb.numpy(), [(1, 2), (3, 4), (0, 0)],
+                                                       constant_values=7))
+        for actual, original in zip(ants.split_channels(padded), ants.split_channels(rgb)):
+            assert_same_image(actual, ants.pad_image(original, pad_width=[(1, 2), (3, 4)], value=7))
+        assert_same_image(ants.pad_image(rgb, pad_width=[(1, 2), (3, 4)], value=7), padded)
 
 class TestModule_denoise_image(unittest.TestCase):
     def setUp(self):

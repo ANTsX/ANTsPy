@@ -121,10 +121,14 @@ def decrop_image(cropped_image, full_image):
     Arguments
     ---------
     cropped_image : ANTsImage
-        cropped image
+        cropped image. Multicomponent images are pasted channel by channel;
+        the output retains the cropped image's pixel type and RGB status.
 
     full_image : ANTsImage
-        image in which the cropped image will be put back
+        image in which the cropped image will be put back. For a multicomponent
+        crop, this must have the same number of components or be a scalar image
+        used as the background for every channel. A scalar crop requires a
+        scalar full_image.
 
     Returns
     -------
@@ -147,8 +151,11 @@ def decrop_image(cropped_image, full_image):
                 raise ValueError('cropped_image and full_image must have the same number of components')
         else:
             full_channels = [full_image] * len(cropped_channels)
-        return ants.merge_channels([decrop_image(c, f) for c, f in zip(cropped_channels, full_channels)],
-                                   channels_first=cropped_image.channels_first)
+        result = ants.merge_channels([decrop_image(c, f) for c, f in zip(cropped_channels, full_channels)])
+        return ants.vector_to_rgb(result) if cropped_image.is_rgb else result
+
+    if full_image.has_components:
+        raise ValueError('a scalar cropped_image requires a scalar full_image')
 
     inpixeltype = 'float'
     if cropped_image.pixeltype != 'float':
