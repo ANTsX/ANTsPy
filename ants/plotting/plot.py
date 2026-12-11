@@ -103,11 +103,13 @@ def plot(
     nslices : integer
         number of slices to plot if image is 3D
 
-    slices : list or tuple of integers
+    slices : scalar or list/tuple of scalars
         specific slice indices to plot if image is 3D.
         If given, this will override `nslices`.
         This can be absolute array indices (e.g. (80,100,120)), or
-        this can be relative array indices (e.g. (0.4,0.5,0.6))
+        this can be relative array indices (e.g. (0.4,0.5,0.6)).
+        If all values lie in [0, 1], they are mapped to [0, number of
+        slices - 1], so 0 and 1 select the first and last slices.
 
     ncol : integer
         Number of columns to have on the plot if image is 3D.
@@ -375,7 +377,10 @@ def plot(
 
                 if not isinstance(slice_buffer, (list, tuple)) or len(slice_buffer) != 2:
                         raise ValueError("slice_buffer argument must be one of None, integer or a 2-tuple")
-                nonzero = np.where(img_arr.sum(axis=(1, 2)) > 0.01)[0]
+                nonzero = np.flatnonzero(np.any(img_arr != 0, axis=(1, 2)))
+                if nonzero.size == 0:
+                    warnings.warn("Image must be non-zero. will not plot.")
+                    return
                 min_idx = nonzero[0] + slice_buffer[0]
                 max_idx = nonzero[-1] - slice_buffer[1]
                 if min_idx > max_idx:
@@ -396,9 +401,9 @@ def plot(
                     slices = [slices]
                 elif not isinstance(slices, (tuple, list)):
                     raise ValueError("slices argument must be a scalar or a list/tuple of scalars")
-                # if all slices are less than 1, infer that they are relative slices
-                if sum([s > 1 for s in slices]) == 0:
-                    slices = [int(s * img_arr.shape[0]) for s in slices]
+                # Relative coordinates include both endpoints of the slice range.
+                if all(0 <= s <= 1 for s in slices):
+                    slices = [int(s * (img_arr.shape[0] - 1)) for s in slices]
                 slice_idxs = slices
                 nslices = len(slices)
 
@@ -460,7 +465,7 @@ def plot(
                         imslice = reorient_slice(imslice, axis)
 
                     ax = plt.subplot(gs[i, j])
-                    im = ax.imshow(imslice, cmap=cmap, vmin=vmin, vmax=vmax)
+                    im = ax.imshow(imslice, cmap=cmap, alpha=alpha, vmin=vmin, vmax=vmax)
 
                     if overlay is not None:
                         if slice_idx_idx < len(slice_idxs):

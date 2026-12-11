@@ -87,6 +87,8 @@ def plot_directory(
         raise ValueError("directory %s does not exist!" % directory)
 
     for root, dirnames, fnames in os.walk(directory):
+        if not recursive:
+            dirnames[:] = []
         for fname in fnames:
             if fnmatch.fnmatch(fname, regex) and has_acceptable_suffix(fname):
                 load_fname = os.path.join(root, fname)
