@@ -1,6 +1,7 @@
 """Image operations and exports use a fixed component-axis convention."""
 
 import pickle
+from copy import deepcopy
 
 import numpy as np
 import numpy.testing as npt
@@ -158,8 +159,9 @@ def test_channel_order_through_operations(operation):
     npt.assert_array_equal(actual.view(), actual.numpy())
 
 
-def test_channel_order_through_reconstruction_and_io(tmp_path):
-    image, data = vector_image()
+@pytest.mark.parametrize("shape", [(4, 5), (4, 5, 6)])
+def test_channel_order_through_reconstruction_and_io(tmp_path, shape):
+    image, data = vector_image(shape)
     channels = ants.split_channels(image)
     for component, channel in enumerate(channels):
         npt.assert_array_equal(channel.numpy(), data[..., component])
@@ -170,10 +172,31 @@ def test_channel_order_through_reconstruction_and_io(tmp_path):
     assert_same_image(image.new_image_like(data), image)
     assert_same_image(ants.from_numpy_like(data, image), image)
     npt.assert_array_equal((image + 2).numpy(), data + 2)
+    assert_same_image(image + image, image.new_image_like(data * 2))
     assert_same_image(pickle.loads(pickle.dumps(image)), image)
+    assert_same_image(deepcopy(image), image)
     path = str(tmp_path / "vector.npy")
     ants.image_write(image, path)
+    npt.assert_array_equal(np.load(path), data)
     assert_same_image(ants.image_read(path), image)
+
+
+@pytest.mark.parametrize("has_components", [False, True])
+@pytest.mark.parametrize("shape", [(4, 5), (4, 5, 6)])
+def test_new_image_like_invalid_shape(shape, has_components):
+    image, _ = vector_image(shape)
+    if not has_components:
+        image = ants.split_channels(image)[0]
+    expected_shape = image.numpy().shape
+    invalid_shapes = [(), expected_shape[:-1], (9,) + expected_shape[1:]]
+    if has_components:
+        invalid_shapes.extend([shape + (2,), (image.components,) + shape])
+    for invalid_shape in invalid_shapes:
+        with pytest.raises(ValueError) as error:
+            image.new_image_like(np.zeros(invalid_shape, dtype=np.float32))
+        message = str(error.value)
+        assert str(invalid_shape) in message
+        assert str(expected_shape) in message
 
 
 @pytest.mark.parametrize("value", [False, True])
