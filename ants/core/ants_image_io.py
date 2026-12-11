@@ -571,12 +571,10 @@ def new_image_like(image, data):
     """
     if not isinstance(data, np.ndarray):
         raise ValueError('data must be a numpy array')
-    if not image.has_components:
-        if data.shape != image.shape:
-            raise ValueError('given array shape (%s) and image array shape (%s) do not match' % (data.shape, image.shape))
-    else:
-        if (data.shape[-1] != image.components) or (data.shape[:-1] != image.shape):
-            raise ValueError('given array shape (%s) and image array shape (%s) do not match' % (data.shape[1:], image.shape))
+    expected_shape = image.shape + (image.components,) if image.has_components else image.shape
+    if data.shape != expected_shape:
+        raise ValueError('given array shape %s does not match image.numpy() shape %s' %
+                         (data.shape, expected_shape))
 
     return from_numpy(data, origin=image.origin,
         spacing=image.spacing, direction=image.direction,
