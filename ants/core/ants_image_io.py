@@ -16,6 +16,7 @@ __all__ = [
 
 import os
 import json
+import warnings
 import numpy as np
 
 import ants
@@ -34,6 +35,7 @@ from ._pixel_types import (
 )
 
 _supported_pclasses = {"scalar", "vector", "rgb", "rgba", "symmetric_second_rank_tensor"}
+_from_numpy_precision_warning_emitted = False
 _image_type_map = {"scalar": "", "vector": "V", "rgb": "RGB", "rgba": "RGBA", "symmetric_second_rank_tensor": "SSRT" }
 
 _image_read_dict = {}
@@ -77,6 +79,10 @@ def from_numpy(data, origin=None, spacing=None, direction=None, has_components=F
     ANTsPy mostly uses float32 for computations. Float64 is not widely supported, but is allowed
     for :func:`ants.registration` and :func:`ants.apply_transforms`. For other operations, users
     should scale their data so that it can be represented as float32, before calling this function.
+
+    Implicit conversions that may lose precision emit a warning at most once per Python
+    process. This is determined from the dtype without inspecting array values. Explicit
+    pixeltype requests and lossless dtype conversions do not emit this warning.
 
     ANTsR function: `as.antsImage`
 
@@ -128,6 +134,8 @@ def from_numpy(data, origin=None, spacing=None, direction=None, has_components=F
     >>> img_arr = img.numpy() # float32
     >>> img2 = ants.from_numpy(img_arr, pixeltype="uint8")
     """
+    global _from_numpy_precision_warning_emitted
+
     if pixeltype is not None:
         requested_numpy_pixel_type = pixeltype
         if pixeltype in _itk_to_npy_map:
@@ -143,6 +151,16 @@ def from_numpy(data, origin=None, spacing=None, direction=None, has_components=F
                 f"Convert the data array to a supported numpy type before calling this function. "
                 f"Supported types: {_supported_dtypes}"
             )
+        if (not _from_numpy_precision_warning_emitted
+                and not np.can_cast(data.dtype, best_dtype, casting="safe")):
+            warnings.warn(
+                f"Possible loss of precision converting unsupported numpy type {data.dtype} "
+                f"to ANTsImage {_npy_to_itk_map[best_dtype]}. "
+                "This warning will not be repeated for subsequent conversions.",
+                UserWarning,
+                stacklevel=2,
+            )
+            _from_numpy_precision_warning_emitted = True
         data = data.astype(best_dtype, copy=False)
 
     # Be explicit about ordering of data - needs to be C-contiguous
