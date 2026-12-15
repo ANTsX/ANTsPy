@@ -11,8 +11,8 @@ COPY data\* %USERPROFILE%\.antspy
 
 :: clone ANTs and move all files into library directory
 SET antsgit=https://github.com/ANTsX/ANTs.git
-:: 2026-01-19
-SET antstag=b53aad349e6767de8e1d99a392f05a82b1bf2373
+:: main, verified 2026-12-15
+SET antstag=233deb2c392d424c32a82db773b0893d4d794a50
 echo "ANTS;%antstag%" REM UNKNOWN: {"type":"Redirect","op":{"text":">>","type":"dgreat"},"file":{"text":"./data/softwareVersions.csv","type":"Word"}}
 cd src
 echo "123"

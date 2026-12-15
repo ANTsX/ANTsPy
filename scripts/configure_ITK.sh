@@ -14,7 +14,7 @@ if [[ "$TRAVIS" == "true" ]] ; then
 fi
 
 itkgit=https://github.com/InsightSoftwareConsortium/ITK.git
-itktag=f51594ad88194a72cdc06a314dafff709fcdc2e9 # 5.4.5
+itktag=f3471840064a70ff5cbf31ec2915d3b6c040563a # 5.4.8
 # if there is a directory but no git, remove it
 if [[ -d itksource ]]; then
     if [[ ! -d itksource/.git ]]; then

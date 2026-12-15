@@ -4,8 +4,8 @@
 SET CMAKE_BUILD_TYPE=Release
 
 SET itkgit=https://github.com/InsightSoftwareConsortium/ITK.git
-:: 5.4.5
-SET itktag=f51594ad88194a72cdc06a314dafff709fcdc2e9
+:: 5.4.8
+SET itktag=f3471840064a70ff5cbf31ec2915d3b6c040563a
 
 :: if there is a directory but no git, remove it
 if exist itksource\ (
