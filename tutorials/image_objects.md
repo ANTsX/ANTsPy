@@ -44,8 +44,8 @@ corrected = ants.n4_bias_field_correction(f) # returns float32
 ```
 
 Generally, expect continuous-valued images to be `float32` unless otherwise documented.
-Masks, labels and other discrete-valued images will usually be `uint8` or `uint32`.
-sUse `image.pixeltype` to check the type of an image.
+Masks, labels and other discrete-valued images will usually be `uint8` or `uint32`. Use
+`image.pixeltype` to check the type of an image.
 
 
 ## Dimensions, components, and physical coordinates
