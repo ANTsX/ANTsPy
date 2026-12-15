@@ -9,8 +9,11 @@ self.assertTrue
 """
 
 import json
+import importlib
 import os
 import unittest
+import warnings
+from unittest.mock import patch
 from common import run_tests
 from tempfile import mktemp, TemporaryDirectory
 
@@ -19,6 +22,47 @@ import numpy as np
 import numpy.testing as nptest
 
 import ants
+
+class TestFromNumpyPrecisionWarning(unittest.TestCase):
+
+    def setUp(self):
+        image_io = importlib.import_module('ants.core.ants_image_io')
+        state = patch.object(image_io, '_from_numpy_precision_warning_emitted', False)
+        state.start()
+        self.addCleanup(state.stop)
+
+    def test_potentially_lossy_dtypes_warn(self):
+        image_io = importlib.import_module('ants.core.ants_image_io')
+        for dtype in ('int32', 'int64', 'float64'):
+            with self.subTest(dtype=dtype), patch.object(
+                    image_io, '_from_numpy_precision_warning_emitted', False):
+                # These values are exact even in float32: detection uses only dtype.
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter('always')
+                    img = ants.from_numpy(np.ones((2, 3), dtype=dtype))
+                self.assertEqual(img.dtype, 'float32')
+                self.assertEqual(len(caught), 1)
+                self.assertIs(caught[0].category, UserWarning)
+
+    def test_warning_is_not_repeated_across_dtypes(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            for dtype in ('float64', 'int32', 'int64', 'float64'):
+                ants.from_numpy(np.ones((2, 3), dtype=dtype))
+        self.assertEqual(len(caught), 1)
+
+    def test_lossless_and_explicit_conversions_do_not_consume_warning(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            for dtype in ('bool', 'uint8', 'int8', 'int16', 'uint16',
+                          'uint32', 'float16', 'float32'):
+                ants.from_numpy(np.ones((2, 3), dtype=dtype))
+            for pixeltype in ('uint8', 'uint32', 'float32', 'float64',
+                              'unsigned char', 'unsigned int', 'float', 'double'):
+                ants.from_numpy(np.ones((2, 3), dtype='float64'), pixeltype=pixeltype)
+            self.assertEqual(len(caught), 0)
+            ants.from_numpy(np.ones((2, 3), dtype='float64'))
+        self.assertEqual(len(caught), 1)
 
 class TestModule_ants_image_io(unittest.TestCase):
 
