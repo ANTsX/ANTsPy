@@ -104,6 +104,7 @@ ants.plot(img, overlay = img > img.mean())
 Resources for learning about ANTsPy can be found in the [tutorials](https://github.com/ANTsX/ANTsPy/tree/main/tutorials) folder. A selection of especially useful tutorials is presented below.
 
 - Basic overview [[Link](https://github.com/ANTsX/ANTsPy/blob/main/tutorials/tutorial_5min.md)]
+- ANTs image object handling [[Link](https://github.com/ANTsX/ANTsPy/blob/main/tutorials/image_objects.md)]
 - Composite registrations [[Link](https://github.com/ANTsX/ANTsPy/blob/main/tutorials/concatenateRegistrations.ipynb)]
 - Multi-metric registration [[Link](https://github.com/ANTsX/ANTsPy/blob/main/tutorials/MultiMetricRegistration.ipynb)]
 - Image math operations [[Link](https://github.com/ANTsX/ANTsPy/blob/main/tutorials/iMath_help.md)]
