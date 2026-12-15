@@ -13,7 +13,7 @@ cp data/* ~/.antspy/
 # clone ANTs and move all files into library directory
 
 antsgit=https://github.com/ANTsX/ANTs.git
-antstag=b53aad349e6767de8e1d99a392f05a82b1bf2373 # 2026-01-19
+antstag=233deb2c392d424c32a82db773b0893d4d794a50 # main, verified 2026-12-15
 echo "ANTS;${antstag}" >> ./data/softwareVersions.csv
 
 cd src # go to lib dir
