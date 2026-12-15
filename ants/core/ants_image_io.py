@@ -154,9 +154,9 @@ def from_numpy(data, origin=None, spacing=None, direction=None, has_components=F
         if (not _from_numpy_precision_warning_emitted
                 and not np.can_cast(data.dtype, best_dtype, casting="safe")):
             warnings.warn(
-                f"Possible loss of precision converting unsupported numpy type {data.dtype} "
+                f"Possible loss of precision converting numpy type {data.dtype} "
                 f"to ANTsImage {_npy_to_itk_map[best_dtype]}. "
-                "This warning will not be repeated for subsequent conversions.",
+                "This warning will not be repeated for subsequent conversions in this session",
                 UserWarning,
                 stacklevel=2,
             )
