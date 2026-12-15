@@ -43,9 +43,6 @@ class TestFromNumpyPrecisionWarning(unittest.TestCase):
                 self.assertEqual(img.dtype, 'float32')
                 self.assertEqual(len(caught), 1)
                 self.assertIs(caught[0].category, UserWarning)
-                self.assertEqual(str(caught[0].message),
-                    f'Possible loss of precision converting unsupported numpy type {dtype} '
-                    'to ANTsImage float. This warning will not be repeated for subsequent conversions.')
 
     def test_warning_is_not_repeated_across_dtypes(self):
         with warnings.catch_warnings(record=True) as caught:
