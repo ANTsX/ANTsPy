@@ -128,6 +128,7 @@ AntsImage<itk::VectorImage<float, Dimension>> fitBsplineVectorImageToScatteredDa
     rasterizedField->SetRegions( bsplineFilter->GetBSplineDomainSize() );
     rasterizedField->AllocateInitialized();
 
+    unsigned int numberOfSkippedPoints = 0;
     for( unsigned int n = 0; n < numberOfPoints; n++ )
       {
       typename ITKFieldType::PointType imagePoint;
@@ -139,9 +140,29 @@ AntsImage<itk::VectorImage<float, Dimension>> fitBsplineVectorImageToScatteredDa
         }
       typename ITKFieldType::IndexType imageIndex =
         weightImage->TransformPhysicalPointToIndex( imagePoint );
+      if( !weightImage->GetBufferedRegion().IsInside( imageIndex ) )
+        {
+        ++numberOfSkippedPoints;
+        continue;
+        }
       weightImage->SetPixel( imageIndex, displacementWeights[n] + weightImage->GetPixel( imageIndex ) );
       rasterizedField->SetPixel( imageIndex, imageDisplacement * displacementWeights[n] + rasterizedField->GetPixel( imageIndex ) );
       countImage->SetPixel( imageIndex, 1.0 + countImage->GetPixel( imageIndex ) );
+      }
+
+    if( numberOfSkippedPoints > 0 )
+      {
+      const std::string message = "Skipped " + std::to_string( numberOfSkippedPoints ) +
+        " / " + std::to_string( numberOfPoints ) +
+        " scattered points outside the B-spline domain.";
+      if( 5ULL * numberOfSkippedPoints > 4ULL * numberOfPoints )
+        {
+        throw std::invalid_argument( message + " More than 80% of points are outside the domain." );
+        }
+      if( PyErr_WarnEx( PyExc_UserWarning, message.c_str(), 1 ) < 0 )
+        {
+        throw nb::python_error();
+        }
       }
 
     // Second, iterate through the weight image and pull those indices/points which have non-zero weights.

@@ -27,7 +27,7 @@ def fit_bspline_displacement_field(displacement_field=None,
     with associated displacements and smooths them using B-splines.  The inverse
     can also be estimated..  This is basically a wrapper for the ITK filter
 
-    https://itk.org/Doxygen/html/classitk_1_1DisplacementFieldToBSplineImageFilter.html}
+    https://itk.org/Doxygen/html/classitk_1_1DisplacementFieldToBSplineImageFilter.html
 
     which, in turn is a wrapper for the ITK filter used for the function
     fit_bspline_object_to_scattered_data.
@@ -67,14 +67,18 @@ def fit_bspline_displacement_field(displacement_field=None,
        spacing[d] * size[d]-1.
 
     direction : 2-D numpy array
-       Booleans defining whether or not the corresponding parametric dimension is
-       closed (e.g., closed loop).  Default = None.
+        D x D direction-cosine matrix defining the physical orientation of the
+        output domain, where D is the spatial dimension. Physical coordinates
+        are origin + direction @ (index * spacing). If None, inherited from
+        displacement_field. Required when displacement_field is not supplied.
 
     number_of_fitting_levels : integer
        Specifies the number of fitting levels.
 
-    mesh_size : n-D tuple
-       Defines the mesh size at the initial fitting level.
+    mesh_size : integer or n-D tuple of integers
+        Number of mesh intervals along each axis at the initial fitting level.
+        A scalar applies to every axis. The initial number of control points
+        per axis is mesh_size + spline_order. Default = 1.
 
     spline_order : integer
        Spline order of the B-spline object.  Default = 3.
@@ -87,11 +91,17 @@ def fit_bspline_displacement_field(displacement_field=None,
 
     rasterize_points : boolean
        Use nearest neighbor rasterization of points for estimating the
-       field (potential speed-up).  Default = False.
+       field (potential speed-up). Points whose rounded voxel indices lie
+       outside the specified domain are skipped. A UserWarning reports the
+       skipped count / total point count; if more than 80% are outside,
+       ValueError is raised instead. Only used when fitting scattered points
+       without a dense displacement_field. Default = False.
 
     Returns
     -------
-    Returns an ANTsImage.
+    ANTsImage
+        Float32 vector displacement field on the specified output domain,
+        with one component per spatial dimension.
 
     Example
     -------
@@ -100,10 +110,10 @@ def fit_bspline_displacement_field(displacement_field=None,
     >>> points = np.array([[-50, -50]])
     >>> deltas = np.array([[10, 10]])
     >>> bspline_field = ants.fit_bspline_displacement_field(
-    >>>   displacement_origins=points, displacements=deltas,
-    >>>   origin=[0.0, 0.0], spacing=[1.0, 1.0], size=[100, 100],
-    >>>   direction=np.array([[-1, 0], [0, -1]]),
-    >>>   number_of_fitting_levels=4, mesh_size=(1, 1))
+    ...   displacement_origins=points, displacements=deltas,
+    ...   origin=[0.0, 0.0], spacing=[1.0, 1.0], size=[100, 100],
+    ...   direction=np.array([[-1, 0], [0, -1]]),
+    ...   number_of_fitting_levels=4, mesh_size=(1, 1))
     """
 
     if displacement_field is None and (displacement_origins is None or displacements is None):
