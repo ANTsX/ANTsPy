@@ -466,7 +466,10 @@ def fit_transform_to_paired_points(moving_points,
                 median_norm = np.median(grad_norms)
                 if verbose:
                     print("  integration point " + str(t) + ": max_norm = " + str(max_norm) + ", median_norm = " + str(median_norm))
-                update_derivative_field_at_timepoint_array /= max_norm
+                # A zero update (e.g., coincident point sets) stays zero rather
+                # than becoming 0/0 = NaN and corrupting the velocity field.
+                if max_norm > 0:
+                    update_derivative_field_at_timepoint_array /= max_norm
                 if domain_image.dimension == 2:
                     update_derivative_field_array[:,:,n,:] = update_derivative_field_at_timepoint_array
                 elif domain_image.dimension == 3:
@@ -770,7 +773,10 @@ def fit_time_varying_transform_to_point_sets(point_sets,
             median_norm = np.median(grad_norms)
             if verbose:
                 print("  integration point " + str(t) + ": max_norm = " + str(max_norm) + ", median_norm = " + str(median_norm))
-            update_derivative_field_at_timepoint_array /= max_norm
+            # A zero update (e.g., coincident point sets) stays zero rather
+            # than becoming 0/0 = NaN and corrupting the velocity field.
+            if max_norm > 0:
+                update_derivative_field_at_timepoint_array /= max_norm
             if domain_image.dimension == 2:
                 update_derivative_field_array[:,:,n,:] = update_derivative_field_at_timepoint_array
             elif domain_image.dimension == 3:
