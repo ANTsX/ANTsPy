@@ -152,7 +152,7 @@ def fit_bspline_displacement_field(displacement_field=None,
     if size is not None and len(size) != dimensionality:
         raise ValueError("Size is not of length dimensionality.")
 
-    if direction is not None and (direction.shape[0] != dimensionality and direction.shape[1] != dimensionality):
+    if direction is not None and (direction.shape[0] != dimensionality or direction.shape[1] != dimensionality):
         raise ValueError("Direction is not of shape dimensionality x dimensionality.")
 
     # It would seem that pybind11 doesn't really play nicely when the

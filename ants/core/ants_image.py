@@ -189,25 +189,34 @@ class ANTsImage(object):
 
     def set_direction(self, new_direction):
         """
-        Set image direction
+        Set the image direction-cosine matrix, following ITK conventions.
 
         Arguments
         ---------
         new_direction : numpy.ndarray or tuple or list
-            updated direction for the image.
-            should have one value for each dimension
+            Matrix with shape (dimension, dimension), supplied by rows.
+            Column j contains the direction cosines of image axis j relative
+            to the physical coordinate axes.
 
         Returns
         -------
         None
+
+        Raises
+        ------
+        ValueError
+            If the argument is not an array, tuple, or list, or does not have
+            exactly dimension rows and dimension columns.
         """
         if isinstance(new_direction, (tuple,list)):
             new_direction = np.asarray(new_direction)
 
         if not isinstance(new_direction, np.ndarray):
             raise ValueError('arg must be np.ndarray or tuple or list')
-        if len(new_direction) != self.dimension:
-            raise ValueError('must give a direction value for each dimension (%i)' % self.dimension)
+        expected_shape = (self.dimension, self.dimension)
+        if new_direction.shape != expected_shape:
+            raise ValueError('direction matrix must have shape %s, got %s'
+                             % (expected_shape, new_direction.shape))
 
         get_lib_fn('setDirection')(self.pointer, new_direction)
 
@@ -700,9 +709,26 @@ def get_origin(image):
 
 def set_direction(image, direction):
     """
-    Set direction of ANTsImage
+    Set the image direction-cosine matrix, following ITK conventions.
 
     ANTsR function: `antsSetDirection`
+
+    Arguments
+    ---------
+    image : ANTsImage
+        Image whose direction matrix is updated.
+    direction : numpy.ndarray or tuple or list
+        Matrix with shape (image.dimension, image.dimension), supplied by
+        rows. Column j contains the direction cosines of image axis j:
+        direction[i, j] is the cosine of its angle with physical axis i
+        (LPS order in 3D). Voxel spacing is applied separately:
+        physical_point = image.origin + direction @ (index * image.spacing),
+        with zero-based indices.
+
+    Raises
+    ------
+    ValueError
+        If direction has an unsupported type or incorrect matrix shape.
     """
     image.set_direction(direction)
 

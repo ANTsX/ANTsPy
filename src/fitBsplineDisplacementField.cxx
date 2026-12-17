@@ -3,6 +3,7 @@
 #include <nanobind/stl/vector.h>
 
 #include <exception>
+#include <stdexcept>
 #include <vector>
 #include <string>
 
@@ -55,6 +56,17 @@ AntsImage<itk::VectorImage<float, Dimension>> fitBsplineVectorImageHelper(
   //
 
   ANTsFieldPointerType inputANTsField = displacementField.ptr;
+
+  if( inputANTsField->GetNumberOfComponentsPerPixel() != Dimension )
+    {
+    throw std::invalid_argument( "Displacement field must have one component per spatial dimension." );
+    }
+  const typename ITKFieldType::RegionType copyRegion( inputANTsField->GetRequestedRegion().GetSize() );
+  if( !inputANTsField->GetBufferedRegion().IsInside( copyRegion ) ||
+      !displacementFieldWeightImage.ptr->GetBufferedRegion().IsInside( copyRegion ) )
+    {
+    throw std::invalid_argument( "Displacement field and weight image buffers must contain the copied region." );
+    }
 
   typename ITKFieldType::PointType fieldOrigin;
   typename ITKFieldType::SpacingType fieldSpacing;

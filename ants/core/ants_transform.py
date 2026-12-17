@@ -135,6 +135,8 @@ class ANTsTransform(object):
         >>> pt2 = tx.apply_to_point((1,2,3)) # should be (2,4,6)
         """
         libfn = get_lib_fn('transformPoint')
+        if len(point) != self.dimension:
+            raise ValueError("Point dimension does not match transform dimension.")
         return tuple(libfn(self.pointer, point))
 
     def apply_to_vector(self, vector):
@@ -156,6 +158,8 @@ class ANTsTransform(object):
         # Other nonlinear transforms will produce a similar error message in the C++ code
         if isinstance(vector, np.ndarray):
             vector = vector.tolist()
+        if len(vector) != self.dimension:
+            raise ValueError("Vector dimension does not match transform dimension.")
 
         libfn = get_lib_fn('transformVector')
         return np.asarray(libfn(self.pointer, vector))

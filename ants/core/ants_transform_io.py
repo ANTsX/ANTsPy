@@ -286,7 +286,8 @@ def transform_to_displacement_field(xfrm, ref=None):
     ref : ANTsImage, optional, deprecated.
         Reference geometry and index region. If None, use the stored displacement
         field geometry and region. An explicit reference copies values by index;
-        it does not resample the field.
+        it does not resample the field. Its index region must be contained in the
+        stored displacement field's buffer.
 
     Returns
     -------
@@ -463,8 +464,14 @@ def fsl2antstransform(matrix, reference, moving):
     if moving.pixeltype != 'float':
         moving = moving.clone('float')
 
+    matrix_list = matrix.tolist() if isinstance(matrix, np.ndarray) else list(matrix)
+
+    # Check that the matrix is 4x4
+    if len(matrix_list) != 4 or any(len(row) != 4 for row in matrix_list):
+        raise ValueError('matrix must be a 4x4 ndarray or list')
+
     libfn = get_lib_fn('fsl2antstransformF3')
-    tx_ptr = libfn(list(matrix),
+    tx_ptr = libfn(matrix_list,
                     reference.pointer,
                     moving.pointer,
                     1)
