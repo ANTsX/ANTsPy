@@ -159,6 +159,8 @@ def apply_transforms(fixed, moving, transformlist,
             m = moving
             if (moving.dimension == 4) and (fixed.dimension == 3) and (imagetype == 0):
                 raise Exception('Set imagetype 3 to transform time series images.')
+            if (moving.has_components) and (imagetype == 0):
+                raise Exception('Set imagetype for non-scalar moving images')
 
             wmo = warpedmovout
             mytx = []
