@@ -20,14 +20,15 @@ def fit_bspline_displacement_field(displacement_field=None,
                                    spline_order=3,
                                    enforce_stationary_boundary=True,
                                    estimate_inverse=False,
-                                   rasterize_points=False):
+                                   rasterize_points=False,
+                                   max_fraction_outside_domain=0.8):
 
     """
     Fit a b-spline object to a dense displacement field image and/or a set of points
     with associated displacements and smooths them using B-splines.  The inverse
     can also be estimated..  This is basically a wrapper for the ITK filter
 
-    https://itk.org/Doxygen/html/classitk_1_1DisplacementFieldToBSplineImageFilter.html}
+    https://itk.org/Doxygen/html/classitk_1_1DisplacementFieldToBSplineImageFilter.html
 
     which, in turn is a wrapper for the ITK filter used for the function
     fit_bspline_object_to_scattered_data.
@@ -62,36 +63,62 @@ def fit_bspline_displacement_field(displacement_field=None,
         Defines the physical spacing of the B-spline object.
 
     size : n-D tuple
-       Defines the size (length) of the B-spline object.  Note that the length of the
-       B-spline object in dimension d is defined as
-       spacing[d] * size[d]-1.
+        Defines the size (length) of the B-spline object.  Note that the length of the
+        B-spline object in dimension d is defined as
+        spacing[d] * size[d]-1.
 
     direction : 2-D numpy array
-       Booleans defining whether or not the corresponding parametric dimension is
-       closed (e.g., closed loop).  Default = None.
+        D x D direction-cosine matrix defining the physical orientation of the
+        output domain, where D is the spatial dimension. Physical coordinates
+        are origin + direction @ (index * spacing). If None, inherited from
+        displacement_field. Required when displacement_field is not supplied.
 
     number_of_fitting_levels : integer
-       Specifies the number of fitting levels.
+        Specifies the number of fitting levels.
 
-    mesh_size : n-D tuple
-       Defines the mesh size at the initial fitting level.
+    mesh_size : integer or n-D tuple of integers
+        Number of mesh intervals along each axis at the initial fitting level.
+        A scalar applies to every axis. The initial number of control points
+        per axis is mesh_size + spline_order. Default = 1.
 
     spline_order : integer
-       Spline order of the B-spline object.  Default = 3.
+        Spline order of the B-spline object.  Default = 3.
 
     enforce_stationary_boundary : boolean
-       Ensure no displacements on the image boundary.  Default = True.
+        Ensure no displacements on the image boundary.  Default = True.
 
     estimate_inverse : boolean
-       Estimate the inverse displacement field.  Default = False.
+        Estimate the inverse displacement field.  Default = False.
 
     rasterize_points : boolean
-       Use nearest neighbor rasterization of points for estimating the
-       field (potential speed-up).  Default = False.
+        Use nearest neighbor rasterization of points for estimating the
+        field (potential speed-up when there are many points per voxel).
+        Each point is snapped to its nearest voxel center, so points whose
+        rounded voxel indices lie inside the domain are kept, even if they
+        are up to half a voxel outside the first/last voxel centers. Only
+        used when fitting scattered points without a dense
+        displacement_field. Default = False.
+
+    max_fraction_outside_domain : float
+        Scattered points outside the B-spline domain are skipped. Without
+        rasterization, the domain is the box spanned by the first and last
+        voxel centers (continuous indices 0 to size-1); with
+        rasterize_points=True, it is the voxel grid (rounded indices
+        0 to size-1). When estimate_inverse=True, the displaced point
+        (origin + displacement; voxel center + displacement when
+        rasterizing) must also lie within continuous indices 0 to size-1.
+        A UserWarning reports the skipped count / total point count. If
+        the fraction of skipped points exceeds this value, ValueError is
+        raised instead; without a dense displacement_field, ValueError is
+        also raised if every point is skipped. Must be in [0, 1]; 0 makes
+        any skipped point an error. Applies to scattered points both with
+        and without a dense displacement_field. Default = 0.8.
 
     Returns
     -------
-    Returns an ANTsImage.
+    ANTsImage
+        Float32 vector displacement field on the specified output domain,
+        with one component per spatial dimension.
 
     Example
     -------
@@ -100,10 +127,10 @@ def fit_bspline_displacement_field(displacement_field=None,
     >>> points = np.array([[-50, -50]])
     >>> deltas = np.array([[10, 10]])
     >>> bspline_field = ants.fit_bspline_displacement_field(
-    >>>   displacement_origins=points, displacements=deltas,
-    >>>   origin=[0.0, 0.0], spacing=[1.0, 1.0], size=[100, 100],
-    >>>   direction=np.array([[-1, 0], [0, -1]]),
-    >>>   number_of_fitting_levels=4, mesh_size=(1, 1))
+    ...   displacement_origins=points, displacements=deltas,
+    ...   origin=[0.0, 0.0], spacing=[1.0, 1.0], size=[100, 100],
+    ...   direction=np.array([[-1, 0], [0, -1]]),
+    ...   number_of_fitting_levels=4, mesh_size=(1, 1))
     """
 
     if displacement_field is None and (displacement_origins is None or displacements is None):
@@ -140,6 +167,9 @@ def fit_bspline_displacement_field(displacement_field=None,
         if displacement_weights is not None and (len(displacement_weights) != displacement_origins.shape[0]):
             raise ValueError("Length of displacement weights must match the number of displacement points.")
 
+    if not 0.0 <= max_fraction_outside_domain <= 1.0:
+        raise ValueError("max_fraction_outside_domain must be in [0, 1].")
+
     if is_integer(mesh_size) == False and len(mesh_size) != dimensionality:
         raise ValueError("Incorrect specification for mesh_size.")
 
@@ -152,7 +182,7 @@ def fit_bspline_displacement_field(displacement_field=None,
     if size is not None and len(size) != dimensionality:
         raise ValueError("Size is not of length dimensionality.")
 
-    if direction is not None and (direction.shape[0] != dimensionality and direction.shape[1] != dimensionality):
+    if direction is not None and np.shape(direction) != (dimensionality, dimensionality):
         raise ValueError("Direction is not of shape dimensionality x dimensionality.")
 
     # It would seem that pybind11 doesn't really play nicely when the
@@ -187,13 +217,15 @@ def fit_bspline_displacement_field(displacement_field=None,
                               displacement_origins, displacements, displacement_weights,
                               origin, spacing, size, direction,
                               number_of_fitting_levels, number_of_control_points, spline_order,
-                              enforce_stationary_boundary, estimate_inverse)
+                              enforce_stationary_boundary, estimate_inverse,
+                              float(max_fraction_outside_domain))
     elif displacement_field is None and displacements is not None:
         libfn = get_lib_fn("fitBsplineDisplacementFieldToScatteredDataD%i" % (dimensionality))
         bspline_field = libfn(displacement_origins, displacements, displacement_weights,
                               origin, spacing, size, direction,
                               number_of_fitting_levels, number_of_control_points, spline_order,
-                              enforce_stationary_boundary, estimate_inverse, rasterize_points)
+                              enforce_stationary_boundary, estimate_inverse, rasterize_points,
+                              float(max_fraction_outside_domain))
 
 
     bspline_displacement_field = ants.from_pointer(bspline_field).clone('float')

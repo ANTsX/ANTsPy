@@ -5,6 +5,7 @@ Test utils module
 import os
 import sys
 import unittest
+import warnings
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -1422,7 +1423,251 @@ class TestRandom(unittest.TestCase):
         self.assertLess(u_x(np.array([1e-3, 1.0])), -1)
         self.assertAlmostEqual(u_x(None), u_x(np.ones(2)))
 
-    def test_quantile(self):
+    def test_bspline_rasterization_skips_outside_points(self):
+        for dimension in (2, 3):
+            origin = np.arange(dimension, dtype=float) + 10.0
+            spacing = np.arange(dimension, dtype=float) + 2.0
+            size = np.arange(dimension) + 8
+            direction = np.eye(dimension)
+            direction[:2, :2] = [[0, -1], [1, 0]]
+            center = (size - 1) / 2.0
+            def fit(indices, deltas, weights):
+                return ants.fit_bspline_displacement_field(
+                    displacement_origins=origin + (indices * spacing) @ direction.T,
+                    displacements=deltas, displacement_weights=weights,
+                    origin=origin, spacing=spacing, size=size,
+                    direction=direction, rasterize_points=True,
+                    number_of_fitting_levels=1,
+                    enforce_stationary_boundary=False)
+            expected = fit(center[None, :], np.ones((1, dimension)), np.array([2.5]))
+            for axis in range(dimension):
+                for coordinate in (-100.0, -0.51, size[axis] - 0.49, 100.0):
+                    with self.subTest(dimension=dimension, axis=axis,
+                                      coordinate=coordinate):
+                        outside = center.copy()
+                        outside[axis] = coordinate
+                        indices = np.stack([center, outside])
+                        deltas = np.stack([np.ones(dimension), np.full(dimension, 100.0)])
+                        with self.assertWarnsRegex(
+                                UserWarning, 'Skipped 1 / 2 scattered points outside the B-spline domain') as caught:
+                            actual = fit(indices, deltas, np.array([2.5, 100.0]))
+                        self.assertEqual(len(caught.warnings), 1)
+                        nptest.assert_allclose(actual.numpy(), expected.numpy())
+
+    def test_bspline_rasterization_skip_threshold(self):
+        for dimension in (2, 3):
+            valid = np.full((1, dimension), 3.0)
+            def fit(points):
+                return ants.fit_bspline_displacement_field(
+                    displacement_origins=points,
+                    displacements=np.ones_like(points),
+                    origin=np.zeros(dimension), spacing=np.ones(dimension),
+                    size=np.full(dimension, 8), direction=np.eye(dimension),
+                    rasterize_points=True, number_of_fitting_levels=1,
+                    enforce_stationary_boundary=False)
+            expected = fit(valid)
+            with self.subTest(dimension=dimension, skipped='exactly 80%'):
+                points = np.concatenate([valid, np.full((4, dimension), -100.0)])
+                with self.assertWarnsRegex(UserWarning, 'Skipped 4 / 5 scattered points') as caught:
+                    actual = fit(points)
+                self.assertEqual(len(caught.warnings), 1)
+                nptest.assert_allclose(actual.numpy(), expected.numpy())
+            for skipped, points in (
+                    (5, np.concatenate([valid, np.full((5, dimension), -100.0)])),
+                    (6, np.full((6, dimension), -100.0))):
+                with self.subTest(dimension=dimension, skipped=skipped):
+                    with self.assertRaisesRegex(
+                            ValueError, 'Skipped %i / 6 scattered points.*More than 80%%' % skipped):
+                        fit(points)
+
+    def test_bspline_rasterization_uses_rounded_boundary_indices(self):
+        for dimension in (2, 3):
+            origin = np.arange(dimension, dtype=float) + 10.0
+            spacing = np.arange(dimension, dtype=float) + 2.0
+            size = np.arange(dimension) + 8
+            direction = np.eye(dimension)
+            direction[:2, :2] = [[0, -1], [1, 0]]
+            # Points slightly outside the voxel-center range still rasterize
+            # into the first/last voxels. Compare with those voxel centers.
+            indices = np.stack([np.full(dimension, -0.49), size - 0.51])
+            deltas = np.stack([np.ones(dimension), -np.ones(dimension)])
+            def fit(indices):
+                return ants.fit_bspline_displacement_field(
+                    displacement_origins=origin + (indices * spacing) @ direction.T,
+                    displacements=deltas, origin=origin, spacing=spacing,
+                    size=size, direction=direction, rasterize_points=True,
+                    number_of_fitting_levels=1,
+                    enforce_stationary_boundary=False)
+            with self.subTest(dimension=dimension):
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter('always')
+                    actual = fit(indices)
+                self.assertEqual(len(caught), 0)
+                expected = fit(np.stack([np.zeros(dimension), size - 1]))
+                self.assertEqual(actual.shape, tuple(size))
+                self.assertEqual(actual.components, dimension)
+                nptest.assert_allclose(actual.origin, origin)
+                nptest.assert_allclose(actual.spacing, spacing)
+                nptest.assert_allclose(actual.direction, direction)
+                nptest.assert_allclose(actual.numpy(), expected.numpy())
+                self.assertTrue(np.isfinite(actual.numpy()).all())
+                self.assertGreater(np.abs(actual.numpy()).max(), 0)
+
+    def test_bspline_scattered_skips_outside_points(self):
+        # Without rasterization, the domain is continuous indices [0, size-1].
+        for dimension in (2, 3):
+            origin = np.arange(dimension, dtype=float) + 10.0
+            spacing = np.arange(dimension, dtype=float) + 2.0
+            size = np.arange(dimension) + 8
+            direction = np.eye(dimension)
+            direction[:2, :2] = [[0, -1], [1, 0]]
+            center = (size - 1) / 2.0
+            for stationary in (False, True):
+                def fit(indices, deltas, weights):
+                    return ants.fit_bspline_displacement_field(
+                        displacement_origins=origin + (indices * spacing) @ direction.T,
+                        displacements=deltas, displacement_weights=weights,
+                        origin=origin, spacing=spacing, size=size,
+                        direction=direction, rasterize_points=False,
+                        number_of_fitting_levels=1,
+                        enforce_stationary_boundary=stationary)
+                expected = fit(center[None, :], np.ones((1, dimension)), np.array([2.5]))
+                for axis in range(dimension):
+                    # -0.3 and size-0.7 used to raise an ITK RuntimeError;
+                    # -100 and 100 used to be dropped silently.
+                    for coordinate in (-100.0, -0.3, size[axis] - 0.7, 100.0):
+                        with self.subTest(dimension=dimension, stationary=stationary,
+                                          axis=axis, coordinate=coordinate):
+                            outside = center.copy()
+                            outside[axis] = coordinate
+                            indices = np.stack([center, outside])
+                            deltas = np.stack([np.ones(dimension), np.full(dimension, 100.0)])
+                            with self.assertWarnsRegex(
+                                    UserWarning, 'Skipped 1 / 2 scattered points outside the B-spline domain') as caught:
+                                actual = fit(indices, deltas, np.array([2.5, 100.0]))
+                            self.assertEqual(len(caught.warnings), 1)
+                            nptest.assert_allclose(actual.numpy(), expected.numpy())
+            with self.subTest(dimension=dimension, case='first/last voxel centers'):
+                indices = np.stack([np.zeros(dimension), size - 1.0, center])
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter('always')
+                    fit(indices, np.ones((3, dimension)), np.ones(3))
+                self.assertEqual(len(caught), 0)
+
+    def test_bspline_inverse_tests_displaced_points(self):
+        dimension = 2
+        origins = np.array([[3.0, 3.0], [4.0, 4.0]])
+        def fit(second_delta, rasterize, estimate_inverse):
+            return ants.fit_bspline_displacement_field(
+                displacement_origins=origins,
+                displacements=np.array([[1.0, 1.0], second_delta]),
+                origin=np.zeros(dimension), spacing=np.ones(dimension),
+                size=np.full(dimension, 8), direction=np.eye(dimension),
+                rasterize_points=rasterize, number_of_fitting_levels=1,
+                enforce_stationary_boundary=False,
+                estimate_inverse=estimate_inverse)
+        # Displaced points at -96 (dropped silently by ITK before) and at
+        # -0.3 (ITK RuntimeError before).
+        for second_delta in ([-100.0, 0.0], [-4.3, 0.0]):
+            for rasterize in (True, False):
+                with self.subTest(second_delta=second_delta, rasterize=rasterize):
+                    with warnings.catch_warnings(record=True) as caught:
+                        warnings.simplefilter('always')
+                        fit(second_delta, rasterize, False)
+                    self.assertEqual(len(caught), 0)
+                    with self.assertWarnsRegex(UserWarning, 'Skipped 1 / 2 scattered points') as caught:
+                        actual = fit(second_delta, rasterize, True)
+                    # stacklevel=2: the warning points at the caller.
+                    self.assertEqual(os.path.abspath(caught.filename), os.path.abspath(__file__))
+                    self.assertTrue(np.isfinite(actual.numpy()).all())
+
+    def test_bspline_dense_field_with_outside_points(self):
+        for dimension in (2, 3):
+            origin = np.arange(dimension, dtype=float) + 10.0
+            spacing = np.arange(dimension, dtype=float) + 2.0
+            size = tuple(int(x) for x in np.arange(dimension) + 8)
+            direction = np.eye(dimension)
+            direction[:2, :2] = [[0, -1], [1, 0]]
+            center = (np.array(size) - 1) / 2.0
+            field = ants.from_numpy(np.zeros(size + (dimension,), dtype='float32'),
+                                    origin=list(origin), spacing=list(spacing),
+                                    direction=direction, has_components=True)
+            def fit(indices, max_fraction=0.8):
+                indices = np.atleast_2d(indices)
+                return ants.fit_bspline_displacement_field(
+                    displacement_field=field,
+                    displacement_origins=origin + (indices * spacing) @ direction.T,
+                    displacements=np.ones((len(indices), dimension)),
+                    number_of_fitting_levels=1,
+                    enforce_stationary_boundary=False,
+                    max_fraction_outside_domain=max_fraction)
+            expected = fit(center)
+            for coordinate in (-100.0, -0.3):
+                with self.subTest(dimension=dimension, coordinate=coordinate):
+                    outside = center.copy()
+                    outside[0] = coordinate
+                    with self.assertWarnsRegex(
+                            UserWarning, 'Skipped 1 / 2 scattered points outside the B-spline domain'):
+                        actual = fit(np.stack([center, outside]))
+                    nptest.assert_allclose(actual.numpy(), expected.numpy(), atol=1e-6)
+            outside = np.full(dimension, -100.0)
+            with self.subTest(dimension=dimension, case='all outside, threshold'):
+                with self.assertRaisesRegex(ValueError, 'Skipped 1 / 1.*More than 80%'):
+                    fit(outside)
+            with self.subTest(dimension=dimension, case='all outside, allowed'):
+                # The dense field still constrains the fit, so this only warns.
+                with self.assertWarnsRegex(UserWarning, 'Skipped 1 / 1'):
+                    actual = fit(outside, max_fraction=1.0)
+                nptest.assert_allclose(actual.numpy(), 0.0, atol=1e-6)
+
+    def test_spline_fits_reject_bad_direction_shape(self):
+        points = np.array([[3.0, 3.0], [5.0, 5.0]])
+        domain = dict(origin=[0.0, 0.0], spacing=[1.0, 1.0], size=[8, 8])
+        for direction in (np.eye(2, 3), np.eye(3, 2), np.eye(3)):
+            with self.subTest(function='bspline', shape=direction.shape):
+                with self.assertRaisesRegex(ValueError, 'Direction is not of shape'):
+                    ants.fit_bspline_displacement_field(
+                        displacement_origins=points, displacements=np.ones_like(points),
+                        direction=direction, **domain)
+            with self.subTest(function='thin_plate', shape=direction.shape):
+                with self.assertRaisesRegex(ValueError, 'Direction is not of shape'):
+                    ants.fit_thin_plate_spline_displacement_field(
+                        displacement_origins=points, displacements=np.ones_like(points),
+                        direction=direction, **domain)
+
+    def test_bspline_max_fraction_outside_domain(self):
+        dimension = 2
+        valid = np.full((1, dimension), 3.0)
+        outside = np.full((1, dimension), -100.0)
+        def fit(points, rasterize, max_fraction):
+            return ants.fit_bspline_displacement_field(
+                displacement_origins=points,
+                displacements=np.ones_like(points),
+                origin=np.zeros(dimension), spacing=np.ones(dimension),
+                size=np.full(dimension, 8), direction=np.eye(dimension),
+                rasterize_points=rasterize, number_of_fitting_levels=1,
+                enforce_stationary_boundary=False,
+                max_fraction_outside_domain=max_fraction)
+        for rasterize in (True, False):
+            with self.subTest(rasterize=rasterize, case='at threshold'):
+                with self.assertWarnsRegex(UserWarning, 'Skipped 1 / 2'):
+                    fit(np.concatenate([valid, outside]), rasterize, 0.5)
+            with self.subTest(rasterize=rasterize, case='above threshold'):
+                with self.assertRaisesRegex(
+                        ValueError, 'Skipped 2 / 3.*More than 50%.*max_fraction_outside_domain = 0.5'):
+                    fit(np.concatenate([valid, outside, outside]), rasterize, 0.5)
+            with self.subTest(rasterize=rasterize, case='zero tolerance'):
+                with self.assertRaisesRegex(ValueError, 'Skipped 1 / 2.*More than 0%'):
+                    fit(np.concatenate([valid, outside]), rasterize, 0.0)
+            with self.subTest(rasterize=rasterize, case='all outside'):
+                with self.assertRaisesRegex(ValueError, 'Skipped 2 / 2.*All points are outside'):
+                    fit(np.concatenate([outside, outside]), rasterize, 1.0)
+            for bad in (-0.1, 1.5, float('nan')):
+                with self.subTest(rasterize=rasterize, bad=bad):
+                    with self.assertRaisesRegex(ValueError, 'must be in'):
+                        fit(valid, rasterize, bad)
+
+    def test_rank_intensity(self):
         img = ants.image_read(ants.get_data('r16'))
         ants.rank_intensity(img)
 

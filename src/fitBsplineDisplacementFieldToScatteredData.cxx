@@ -16,6 +16,7 @@
 #include "itkDisplacementFieldToBSplineImageFilter.h"
 
 #include "antsImage.h"
+#include "bsplinePointsInDomain.h"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -34,7 +35,8 @@ AntsImage<itk::VectorImage<float, Dimension>> fitBsplineVectorImageToScatteredDa
   unsigned int splineOrder,
   bool enforceStationaryBoundary,
   bool estimateInverse,
-  bool rasterizePoints )
+  bool rasterizePoints,
+  double maxFractionOutsideDomain )
 {
   using RealType = float;
 
@@ -128,6 +130,7 @@ AntsImage<itk::VectorImage<float, Dimension>> fitBsplineVectorImageToScatteredDa
     rasterizedField->SetRegions( bsplineFilter->GetBSplineDomainSize() );
     rasterizedField->AllocateInitialized();
 
+    unsigned int numberOfSkippedPoints = 0;
     for( unsigned int n = 0; n < numberOfPoints; n++ )
       {
       typename ITKFieldType::PointType imagePoint;
@@ -139,10 +142,35 @@ AntsImage<itk::VectorImage<float, Dimension>> fitBsplineVectorImageToScatteredDa
         }
       typename ITKFieldType::IndexType imageIndex =
         weightImage->TransformPhysicalPointToIndex( imagePoint );
+      if( !weightImage->GetBufferedRegion().IsInside( imageIndex ) )
+        {
+        ++numberOfSkippedPoints;
+        continue;
+        }
+      if( estimateInverse )
+        {
+        // ITK fits the inverse at (voxel center + mean displacement). Require
+        // each snapped point (voxel center + displacement) to lie inside the
+        // parametric domain; the box is convex, so with non-negative weights
+        // the weighted mean then lies inside as well.
+        typename ITKFieldType::PointType displacedPoint;
+        weightImage->TransformIndexToPhysicalPoint( imageIndex, displacedPoint );
+        for( unsigned int d = 0; d < Dimension; d++ )
+          {
+          displacedPoint[d] += imageDisplacement[d];
+          }
+        if( !isInsideBSplineParametricDomain( weightImage.GetPointer(), displacedPoint ) )
+          {
+          ++numberOfSkippedPoints;
+          continue;
+          }
+        }
       weightImage->SetPixel( imageIndex, displacementWeights[n] + weightImage->GetPixel( imageIndex ) );
       rasterizedField->SetPixel( imageIndex, imageDisplacement * displacementWeights[n] + rasterizedField->GetPixel( imageIndex ) );
       countImage->SetPixel( imageIndex, 1.0 + countImage->GetPixel( imageIndex ) );
       }
+
+    reportPointsOutsideDomain( numberOfSkippedPoints, numberOfPoints, maxFractionOutsideDomain );
 
     // Second, iterate through the weight image and pull those indices/points which have non-zero weights.
 
@@ -170,23 +198,51 @@ AntsImage<itk::VectorImage<float, Dimension>> fitBsplineVectorImageToScatteredDa
     }
   else
     {
+    // The B-spline is only defined on the parametric domain, i.e., continuous
+    // indices in [0, size - 1]. ITK silently drops points more than half a voxel
+    // outside it and throws an exception for points within that half voxel, so
+    // skip and report those points here, consistent with the rasterized path.
+    // The test mirrors ITK: when estimating the inverse, the displaced point
+    // is the one that must lie inside the domain.
+    ITKFieldPointerType domainImage = ITKFieldType::New();
+    domainImage->SetOrigin( bsplineFilter->GetBSplineDomainOrigin() );
+    domainImage->SetSpacing( bsplineFilter->GetBSplineDomainSpacing() );
+    domainImage->SetDirection( bsplineFilter->GetBSplineDomainDirection() );
+    domainImage->SetRegions( bsplineFilter->GetBSplineDomainSize() );
+
+    unsigned int numberOfSkippedPoints = 0;
+    unsigned int count = 0;
     for( unsigned int n = 0; n < numberOfPoints; n++ )
       {
-      typename PointSetType::PointType point;
+      typename ITKFieldType::PointType testPoint;
       for( unsigned int d = 0; d < Dimension; d++ )
         {
-        point[d] = displacementOriginsP[n][d];
+        testPoint[d] = displacementOriginsP[n][d];
+        if( estimateInverse )
+          {
+          testPoint[d] += displacementsP[n][d];
+          }
         }
-      pointSet->SetPoint( n, point );
+      if( !isInsideBSplineParametricDomain( domainImage.GetPointer(), testPoint ) )
+        {
+        ++numberOfSkippedPoints;
+        continue;
+        }
 
+      typename PointSetType::PointType point;
       VectorType data( 0.0 );
       for( unsigned int d = 0; d < Dimension; d++ )
         {
+        point[d] = displacementOriginsP[n][d];
         data[d] = displacementsP[n][d];
         }
-      pointSet->SetPointData( n, data );
-      weights->InsertElement( n, displacementWeights[n] );
+      pointSet->SetPoint( count, point );
+      pointSet->SetPointData( count, data );
+      weights->InsertElement( count, displacementWeights[n] );
+      count++;
       }
+
+    reportPointsOutsideDomain( numberOfSkippedPoints, numberOfPoints, maxFractionOutsideDomain );
     }
   bsplineFilter->SetPointSet( pointSet );
   bsplineFilter->SetPointSetConfidenceWeights( weights );

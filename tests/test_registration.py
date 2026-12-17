@@ -598,6 +598,9 @@ class TestModule_random(unittest.TestCase):
         res = ants.fit_time_varying_transform_to_point_sets([fixed, moving, moving],
                                                             domain_image=ants.image_read(ants.get_data('r16')),
                                                             verbose=True)
+        # The last two point sets coincide, so some updates are zero; they must
+        # not be normalized into NaN.
+        self.assertTrue(np.isfinite(res['velocity_field'].numpy()).all())
 
     def test_deformation_gradient(self):
         fi = ants.image_read( ants.get_ants_data('r16'))

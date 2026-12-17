@@ -78,7 +78,7 @@ def fit_thin_plate_spline_displacement_field(displacement_origins=None,
     if size is not None and len(size) != dimensionality:
         raise ValueError("Size is not of length dimensionality.")
 
-    if direction is not None and (direction.shape[0] != dimensionality and direction.shape[1] != dimensionality):
+    if direction is not None and np.shape(direction) != (dimensionality, dimensionality):
         raise ValueError("Direction is not of shape dimensionality x dimensionality.")
 
     # It would seem that pybind11 doesn't really play nicely when the
