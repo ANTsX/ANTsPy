@@ -65,24 +65,24 @@ def fit_bspline_object_to_scattered_data(scattered_data,
         rate in the parametric domain.
 
     parametric_domain_size : n-D tuple
-       Defines the size (length) of the B-spline object.  Note that the length of the
-       B-spline object in dimension d is defined as
-       parametric_domain_spacing[d] * (parametric_domain_size[d]-1).
+        Defines the size (length) of the B-spline object.  Note that the length of the
+        B-spline object in dimension d is defined as
+        parametric_domain_spacing[d] * (parametric_domain_size[d]-1).
 
     is_parametric_dimension_closed : n-D tuple
-       Booleans defining whether or not the corresponding parametric dimension is
-       closed (e.g., closed loop).  Default = None.
+        Booleans defining whether or not the corresponding parametric dimension is
+        closed (e.g., closed loop).  Default = None.
 
     number_of_fitting_levels : integer
-       Specifies the number of fitting levels.
+        Specifies the number of fitting levels.
 
-    mesh_size : n-D tuple
+    mesh_size : integer or n-D tuple of integers
         Number of mesh intervals along each axis at the initial fitting level.
         A scalar applies to every axis. The initial number of control points
         per axis is mesh_size + spline_order. Default = 1.
 
     spline_order : integer
-       Spline order of the B-spline object.  Default = 3.
+        Spline order of the B-spline object.  Default = 3.
 
     Returns
     -------
@@ -102,7 +102,7 @@ def fit_bspline_object_to_scattered_data(scattered_data,
     >>> parametric_data = numpy.expand_dims(u, axis=-1)
     >>> spacing = 1/(len(x)-1) * 1.0;
     >>> bspline_curve = ants.fit_bspline_object_to_scattered_data(scattered_data,
-    ...    parametric_data,
+    ...   parametric_data,
     ...   parametric_domain_origin=[0.0], parametric_domain_spacing=[spacing],
     ...   parametric_domain_size=[len(x)], is_parametric_dimension_closed=None,
     ...   number_of_fitting_levels=5, mesh_size=1)
