@@ -48,6 +48,10 @@ AntsImage<itk::VectorImage<float, Dimension>> composeDisplacementFields( AntsIma
     {
     throw std::invalid_argument( "Displacement and warping fields must have one component per spatial dimension." );
     }
+  if( !inputDisplacementField->IsSameImageGeometryAs( inputWarpingField ) )
+    {
+    throw std::invalid_argument( "Displacement and warping fields must have the same grid (size, index region, origin, spacing, and direction)." );
+    }
   const typename ITKFieldType::RegionType copyRegion( inputDisplacementField->GetRequestedRegion().GetSize() );
   if( !inputDisplacementField->GetBufferedRegion().IsInside( copyRegion ) ||
       !inputWarpingField->GetBufferedRegion().IsInside( copyRegion ) )
