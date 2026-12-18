@@ -41,7 +41,7 @@ def list_to_ndimage( image, image_list ):
     for imageL in image_list:
         if not ants.is_image(imageL):
             raise ValueError('list may only contain ANTsImage objects')
-        if image.pixeltype != inpixeltype:
+        if imageL.pixeltype != inpixeltype:
             raise ValueError('all images must have the same pixeltype')
 
     dimensionout = ( *image_list[0].shape, len( image_list )  )
