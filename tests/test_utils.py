@@ -1773,6 +1773,29 @@ class TestRandom(unittest.TestCase):
 
 
 
+    def test_histogram_match_image2_includes_maximum(self):
+        for shape in ((8, 8), (4, 4, 4)):
+            for masked in (False, True):
+                with self.subTest(shape=shape, masked=masked):
+                    values = np.arange(64, dtype=np.float32).reshape(shape)
+                    # Multiple voxels share the maximum and must all be mapped.
+                    values.flat[-2] = values.flat[-1]
+                    selected = np.ones(shape, dtype=bool)
+                    mask = None
+                    if masked:
+                        # Values outside the fitted range remain unchanged.
+                        values.flat[0], values.flat[1] = -100, 1000
+                        selected.flat[:2] = False
+                        mask = ants.from_numpy(selected.astype(np.uint8))
+                    source = ants.from_numpy(values)
+                    result = ants.histogram_match_image2(
+                        source, source + 100, source_mask=mask, reference_mask=mask)
+                    expected = values.copy()
+                    expected[selected] += 100
+                    # B-spline fitting approximates the constant intensity shift.
+                    nptest.assert_allclose(result.numpy(), expected, atol=1e-2, rtol=0)
+                    nptest.assert_array_equal(result.numpy()[~selected], values[~selected])
+
     def test_averaging(self):
         x0=[ ants.get_data('r16'), ants.get_data('r27'), ants.get_data('r62'), ants.get_data('r64') ]
         x1=[]

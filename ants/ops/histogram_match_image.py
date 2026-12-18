@@ -144,7 +144,11 @@ def histogram_match_image2(source_image, reference_image,
 
     transformed_source_array = source_image.numpy()
     for i in range(len(transform_domain) - 1):
-        indices = np.where((source_array >= transform_domain[i]) & (source_array < transform_domain[i+1]))
+        if i == len(transform_domain) - 2:
+            below_upper_bound = source_array <= transform_domain[i+1]
+        else:
+            below_upper_bound = source_array < transform_domain[i+1]
+        indices = np.where((source_array >= transform_domain[i]) & below_upper_bound)
         intensities = source_array[indices]
 
         alpha = (intensities - transform_domain[i])/(transform_domain[i+1] - transform_domain[i])
