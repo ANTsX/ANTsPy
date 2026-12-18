@@ -8,6 +8,7 @@
 #include <nanobind/stl/shared_ptr.h>
 
 #include <exception>
+#include <stdexcept>
 #include <vector>
 #include <string>
 
@@ -45,6 +46,18 @@ AntsImage<itk::VectorImage<float, Dimension>> invertDisplacementField( AntsImage
 
   ANTsFieldPointerType inputDisplacementField = antsDisplacementField.ptr;
   ANTsFieldPointerType inputInverseFieldInitialEstimate = antsInverseFieldInitialEstimate.ptr;
+
+  if( inputDisplacementField->GetNumberOfComponentsPerPixel() != Dimension ||
+      inputInverseFieldInitialEstimate->GetNumberOfComponentsPerPixel() != Dimension )
+    {
+    throw std::invalid_argument( "Displacement field and inverse estimate must have one component per spatial dimension." );
+    }
+  const typename ITKFieldType::RegionType copyRegion( inputDisplacementField->GetRequestedRegion().GetSize() );
+  if( !inputDisplacementField->GetBufferedRegion().IsInside( copyRegion ) ||
+      !inputInverseFieldInitialEstimate->GetBufferedRegion().IsInside( copyRegion ) )
+    {
+    throw std::invalid_argument( "Displacement field and inverse estimate buffers must contain the copied region." );
+    }
 
   typename ITKFieldType::PointType fieldOrigin;
   typename ITKFieldType::SpacingType fieldSpacing;

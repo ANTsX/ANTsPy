@@ -9,6 +9,7 @@ self.assertTrue
 
 import os
 import unittest
+from unittest.mock import patch
 from common import run_tests
 
 from tempfile import mktemp
@@ -17,6 +18,51 @@ import numpy as np
 import numpy.testing as nptest
 
 import ants
+
+
+class TestDirectionValidation(unittest.TestCase):
+    def test_invalid_direction_shapes_do_not_reach_native_setter(self):
+        for dimension in (2, 3, 4):
+            image = ants.from_numpy(np.zeros((3,) * dimension, dtype=np.float32))
+            invalid = [
+                np.array(1.0),
+                np.ones(dimension),
+                np.ones((dimension, dimension - 1)),
+                np.ones((dimension, dimension + 1)),
+                np.ones((dimension - 1, dimension)),
+                np.ones((dimension + 1, dimension)),
+                np.ones((dimension, dimension, 1)),
+                np.empty((dimension, 0)),
+                np.eye(dimension)[:, :-1].tolist(),
+                [[1.0] * dimension, [1.0]],
+            ]
+            for setter in (image.set_direction, lambda value: ants.set_direction(image, value)):
+                for value in invalid:
+                    with self.subTest(dimension=dimension, setter=setter, value=value):
+                        with patch('ants.core.ants_image.get_lib_fn') as native_lookup:
+                            with self.assertRaises(ValueError):
+                                setter(value)
+                            native_lookup.assert_not_called()
+            nptest.assert_array_equal(image.direction, np.eye(dimension))
+
+    def test_direction_columns_map_image_axes_to_physical_axes(self):
+        for dimension in (2, 3, 4):
+            origin = np.arange(dimension, dtype=float) + 10
+            spacing = np.arange(dimension, dtype=float) + 2
+            image = ants.from_numpy(np.zeros((3,) * dimension, dtype=np.float32),
+                                    origin=origin, spacing=spacing)
+            direction = np.eye(dimension)
+            direction[:2, :2] = [[0, -1], [1, 0]]
+            for setter in (image.set_direction, lambda value: ants.set_direction(image, value)):
+                for value in (direction, direction.tolist(), tuple(map(tuple, direction))):
+                    with self.subTest(dimension=dimension, setter=setter, value=value):
+                        setter(value)
+                        nptest.assert_array_equal(image.direction, direction)
+                        for axis in range(dimension):
+                            index = np.eye(dimension, dtype=int)[axis]
+                            expected = origin + direction[:, axis] * spacing[axis]
+                            nptest.assert_allclose(
+                                ants.transform_index_to_physical_point(image, index), expected)
 
 
 class TestClass_ANTsImage(unittest.TestCase):

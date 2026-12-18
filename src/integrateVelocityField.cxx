@@ -8,6 +8,7 @@
 #include <nanobind/stl/shared_ptr.h>
 
 #include <exception>
+#include <stdexcept>
 #include <vector>
 #include <string>
 
@@ -47,6 +48,15 @@ AntsImage<itk::VectorImage<float, Dimension>> integrateVelocityField( AntsImage<
   using ConstIteratorType = itk::ImageRegionConstIteratorWithIndex<ITKFieldType>;
 
   ANTsVelocityFieldPointerType inputVelocityField = antsVelocityField.ptr;
+
+  if( inputVelocityField->GetNumberOfComponentsPerPixel() != Dimension )
+    {
+    throw std::invalid_argument( "Velocity field must have one component per spatial dimension, excluding time." );
+    }
+  if( !inputVelocityField->GetBufferedRegion().IsInside( inputVelocityField->GetRequestedRegion() ) )
+    {
+    throw std::invalid_argument( "Velocity field buffer must contain the copied region." );
+    }
 
   ITKVelocityFieldPointerType inputITKVelocityField = ITKVelocityFieldType::New();
   inputITKVelocityField->CopyInformation( inputVelocityField );

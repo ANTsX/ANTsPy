@@ -8,6 +8,7 @@
 #include <nanobind/stl/shared_ptr.h>
 
 #include <algorithm>
+#include <stdexcept>
 #include <vector>
 #include <string>
 
@@ -84,6 +85,15 @@ AntsTransform<TransformType> antsTransformFromDisplacementField( AntsImage<Vecto
   typedef typename VectorImageType::Pointer VectorImagePointerType;
   VectorImagePointerType antsrField = field.ptr;
 
+  if( antsrField->GetNumberOfComponentsPerPixel() != Dimension )
+    {
+    throw std::invalid_argument( "Displacement field must have one component per spatial dimension." );
+    }
+  if( !antsrField->GetBufferedRegion().IsInside( antsrField->GetLargestPossibleRegion() ) )
+    {
+    throw std::invalid_argument( "Displacement field buffer must contain the copied region." );
+    }
+
   typename DisplacementFieldType::Pointer itkField = DisplacementFieldType::New();
   itkField->SetRegions( antsrField->GetLargestPossibleRegion() );
   itkField->SetSpacing( antsrField->GetSpacing() );
@@ -145,6 +155,12 @@ AntsImage<VectorImageType> antsTransformToDisplacementField( AntsTransform<Trans
     throw std::invalid_argument("Transform must contain a displacement field");
     }
   auto displacementField = warp->GetDisplacementField();
+
+  const auto copyRegion = ref ? ref->ptr->GetLargestPossibleRegion() : displacementField->GetLargestPossibleRegion();
+  if( !displacementField->GetBufferedRegion().IsInside( copyRegion ) )
+    {
+    throw std::invalid_argument( "Displacement field buffer must contain the reference region." );
+    }
 
   typedef typename VectorImageType::Pointer VectorImagePointerType;
   VectorImagePointerType antsrField = VectorImageType::New();
