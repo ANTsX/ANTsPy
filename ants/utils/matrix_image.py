@@ -49,7 +49,7 @@ def matrix_to_timeseries(image, matrix, mask=None):
     """
 
     if mask is None:
-        mask = temp[0] * 0 + 1
+        mask = image[0] * 0 + 1
     temp = matrix_to_images(matrix, mask)
     newImage = ants.list_to_ndimage(image, temp)
     ants.copy_image_info(image, newImage)
