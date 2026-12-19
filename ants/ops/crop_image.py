@@ -1,7 +1,7 @@
 
- 
 
-__all__ = ['crop_image', 
+
+__all__ = ['crop_image',
            'crop_indices',
            'decrop_image']
 
@@ -16,16 +16,16 @@ def crop_image(image, label_image=None, label=1):
     Use a label image to crop a smaller ANTsImage from within a larger ANTsImage
 
     ANTsR function: `cropImage`
-    
+
     Arguments
     ---------
-    image : ANTsImage  
+    image : ANTsImage
         image to crop
-    
+
     label_image : ANTsImage
         image with label values. If not supplied, estimated from data.
-    
-    label : integer   
+
+    label : integer
         the label value to use
 
     Returns
@@ -43,7 +43,7 @@ def crop_image(image, label_image=None, label=1):
     """
     if image.has_components:
         return ants.merge_channels([crop_image(img, label_image, label) for img in ants.split_channels(image)])
-        
+
     inpixeltype = image.pixeltype
     ndim = image.dimension
     if image.pixeltype != 'float':
@@ -63,24 +63,24 @@ def crop_image(image, label_image=None, label=1):
 @image_method
 def crop_indices(image, lowerind, upperind):
     """
-    Create a proper ANTsImage sub-image by indexing the image with indices. 
-    This is similar to but different from array sub-setting in that 
-    the resulting sub-image can be decropped back into its place without 
+    Create a proper ANTsImage sub-image by indexing the image with indices.
+    This is similar to but different from array sub-setting in that
+    the resulting sub-image can be decropped back into its place without
     having to store its original index locations explicitly.
-    
+
     ANTsR function: `cropIndices`
 
     Arguments
     ---------
-    image : ANTsImage  
+    image : ANTsImage
         image to crop
-    
-    lowerind : list/tuple of integers  
+
+    lowerind : list/tuple of integers
         vector of lower index, should be length image dimensionality
-    
+
     upperind : list/tuple of integers
         vector of upper index, should be length image dimensionality
-    
+
     Returns
     -------
     ANTsImage
@@ -95,7 +95,7 @@ def crop_indices(image, lowerind, upperind):
     """
     if image.has_components:
         return ants.merge_channels([crop_indices(img, lowerind, upperind) for img in ants.split_channels(image)])
-        
+
     inpixeltype = 'float'
     if image.pixeltype != 'float':
         inpixeltype = image.pixeltype
@@ -117,19 +117,21 @@ def decrop_image(cropped_image, full_image):
     The inverse function for `ants.crop_image`
 
     ANTsR function: `decropImage`
-    
+
     Arguments
     ---------
     cropped_image : ANTsImage
         cropped image. Multicomponent images are pasted channel by channel;
         the output retains the cropped image's RGB status. Double crops are
-        processed and returned as float32; other crop pixel types are preserved.
+        processed and returned as float32, other pixel types are processed
+        as float32 and cast to the crop pixel type.
 
     full_image : ANTsImage
         image in which the cropped image will be put back. For a multicomponent
         crop, this must have the same number of components or be a scalar image
         used as the background for every channel. A scalar crop requires a
-        scalar full_image.
+        scalar full_image. Because the crop pixel type is used for the output,
+        values outside the crop region may be altered.
 
     Returns
     -------
@@ -168,7 +170,7 @@ def decrop_image(cropped_image, full_image):
         cropped_image = cropped_image.clone('float')
     if full_image.pixeltype != 'float':
         full_image = full_image.clone('float')
-    
+
     libfn = get_lib_fn('cropImage')
     itkimage = libfn(cropped_image.pointer, full_image.pointer, 1, 1, [], [])
     ants_image = ants.from_pointer(itkimage)

@@ -32,12 +32,12 @@ typename ImageType::Pointer cropImageHelper(  typename ImageType::Pointer image,
   typename ImageType::RegionType region;
   if( image.IsNotNull() & labimage.IsNotNull() )
     {
-    typedef itk::Image<unsigned short, Dimension>      ShortImageType;
-    typedef itk::CastImageFilter<ImageType, ShortImageType> CasterType;
+    typedef itk::Image<unsigned int, Dimension>      LabelImageType;
+    typedef itk::CastImageFilter<ImageType, LabelImageType> CasterType;
     typename CasterType::Pointer caster = CasterType::New();
     caster->SetInput( labimage );
     caster->Update();
-    typedef itk::LabelStatisticsImageFilter<ShortImageType, ShortImageType>
+    typedef itk::LabelStatisticsImageFilter<LabelImageType, LabelImageType>
       StatsFilterType;
     typename StatsFilterType::Pointer stats = StatsFilterType::New();
     stats->SetLabelInput( caster->GetOutput() );
@@ -141,7 +141,7 @@ AntsImage<ImageType> cropImage( AntsImage<ImageType> &in_image1,
   typedef typename ImageType::Pointer ImagePointerType;
 
   ImagePointerType antsimage1 = in_image1.ptr;
-  ImagePointerType antsimage2 = in_image2.ptr; 
+  ImagePointerType antsimage2 = in_image2.ptr;
 
   if ( decrop == 0 )
   {
