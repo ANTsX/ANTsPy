@@ -52,6 +52,10 @@ AntsImage<itk::VectorImage<float, Dimension>> invertDisplacementField( AntsImage
     {
     throw std::invalid_argument( "Displacement field and inverse estimate must have one component per spatial dimension." );
     }
+  if( !inputDisplacementField->IsSameImageGeometryAs( inputInverseFieldInitialEstimate ) )
+    {
+    throw std::invalid_argument( "Displacement field and inverse estimate must have the same grid (size, index region, origin, spacing, and direction)." );
+    }
   const typename ITKFieldType::RegionType copyRegion( inputDisplacementField->GetRequestedRegion().GetSize() );
   if( !inputDisplacementField->GetBufferedRegion().IsInside( copyRegion ) ||
       !inputInverseFieldInitialEstimate->GetBufferedRegion().IsInside( copyRegion ) )
