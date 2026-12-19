@@ -1406,6 +1406,11 @@ class TestAverageImages(unittest.TestCase):
             arrays.append(values)
         return [ants.from_numpy(values) for values in arrays], np.stack(arrays)
 
+    def test_return_sum_image_requires_mask(self):
+        images, _ = self.binary_inputs((20, 22))
+        with self.assertRaisesRegex(ValueError, 'return_sum_image requires a mask'):
+            ants.average_images(images, return_sum_image=True)
+
     def test_return_sum_image_preserves_average(self):
         for shape in ((20, 22), (16, 18, 20)):
             images, values = self.binary_inputs(shape)
