@@ -32,7 +32,7 @@ def average_images( x, normalize=True, mask=None, imagetype=0, sum_image_thresho
 
     sum_image_threshold : integer
         only average regions that are inside the mask for at least this many images.
-        Must be greater than zero.
+        Must be greater than zero. Ignored if mask is None. Default is 3.
 
     return_sum_image : boolean
         returns the average and the image that show mask overlap; primarily for debugging.
