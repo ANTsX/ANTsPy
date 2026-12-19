@@ -5,6 +5,8 @@ import numpy as np
 
 import ants
 
+from ants.internal import is_integer
+
 __all__ = ['average_images']
 
 
@@ -59,8 +61,10 @@ def average_images( x, normalize=True, mask=None, imagetype=0, sum_image_thresho
     """
     if mask is None and return_sum_image:
         raise ValueError("return_sum_image requires a mask to be specified.")
-    if mask is not None and sum_image_threshold < 1:
-        raise ValueError("sum_image_threshold must be greater than zero")
+    if mask is not None:
+        if not is_integer(sum_image_threshold) and sum_image_threshold > 0:
+            raise ValueError("sum_image_threshold must be an integer greater than zero.")
+
 
     def gli( y, normalize=False ):
         if isinstance(y,str):
@@ -88,13 +92,14 @@ def average_images( x, normalize=True, mask=None, imagetype=0, sum_image_thresho
             print( str(k)+'...', end='',flush=True)
         locimg = gli( x[k], normalize )
         temp = ants.resample_image_to_target( locimg, avg, interp_type='linear', imagetype=imagetype )
-        avg = avg + temp
         if mask is not None:
             fgmask = ants.threshold_image(temp,'Otsu',1)
             if mask > 0:
                 fgmask = ants.morphology(fgmask,"close",mask)
             sumimg = sumimg + fgmask
-
+            avg = avg + temp * fgmask
+        else:
+            avg = avg + temp
     if mask is not None:
         nonzero = sumimg >= sum_image_threshold
         tozero = sumimg < sum_image_threshold

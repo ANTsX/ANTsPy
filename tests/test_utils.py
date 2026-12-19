@@ -1463,6 +1463,38 @@ class TestAverageImages(unittest.TestCase):
                         nptest.assert_array_equal(average.numpy()[~included], 0)
                         self.assertTrue(np.isfinite(average.numpy()).all())
 
+    def test_fractional_foreground_excludes_other_images_background(self):
+        # Two well-separated levels per image make Otsu predictable. Nonzero
+        # backgrounds expose contributions incorrectly added outside each mask.
+        foreground = np.array([2.5, 4.75, 8.25], dtype=np.float32)
+        background = np.array([0.125, 0.25, 0.375], dtype=np.float32)
+        for shape in ((20, 22), (16, 18, 20)):
+            _, masks = self.binary_inputs(shape)
+            arrays = [np.where(region, fg, bg).astype(np.float32)
+                      for region, fg, bg in zip(masks, foreground, background)]
+            images = [ants.from_numpy(values) for values in arrays]
+            expected_overlap = masks.sum(axis=0)
+            for normalize in (False, True):
+                levels = foreground.astype(np.float64)
+                if normalize:
+                    levels /= np.array([values.mean(dtype=np.float64) for values in arrays])
+                # The nested regions have contributors {0}, {0,1}, or {0,1,2}.
+                by_overlap = np.array([0, levels[0], levels[:2].mean(), levels.mean()])
+                for mask in (0, 1):
+                    for threshold in (1, 2, 3, 4):
+                        with self.subTest(shape=shape, normalize=normalize,
+                                          mask=mask, threshold=threshold):
+                            average, overlap = ants.average_images(
+                                images, normalize=normalize, mask=mask,
+                                sum_image_threshold=threshold, return_sum_image=True)
+                            expected = by_overlap[expected_overlap]
+                            expected[expected_overlap < threshold] = 0
+                            nptest.assert_array_equal(overlap.numpy(), expected_overlap)
+                            nptest.assert_allclose(average.numpy(), expected, rtol=1e-6, atol=1e-6)
+                            nptest.assert_array_equal(
+                                average.numpy()[expected_overlap < threshold], 0)
+                            self.assertTrue(np.isfinite(average.numpy()).all())
+
 
 class TestRandom(unittest.TestCase):
     def setUp(self):
