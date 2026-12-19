@@ -16,29 +16,34 @@ def average_images( x, normalize=True, mask=None, imagetype=0, sum_image_thresho
     this is not a registration so images should be in the same physical
     space to begin with.
 
-    x : a list containing either filenames or antsImages 
+    All input images will be converted to float pixeltype for averaging,
+    and the output will be float pixeltype.
+
+    x : a list containing either filenames or antsImages
 
     normalize : boolean
 
-    mask : None or integer; this will perform a masked averaging which can 
-        be useful when images have only partial coverage. integer greater 
+    mask : None or integer; this will perform a masked averaging which can
+        be useful when images have only partial coverage. integer greater
         than zero will perform morphological closing.
 
     imagetype : integer
         choose 0/1/2/3 mapping to scalar/vector/tensor/time-series
 
     sum_image_threshold : integer
-        only average regions with overlap greater than or equal to this value
+        only average regions that are inside the mask for at least this many images.
+        Must be greater than zero.
 
     return_sum_image : boolean
-        returns the average and the image that show ROI overlap; primarily for debugging
+        returns the average and the image that show mask overlap; primarily for debugging.
+        Requires the mask option to not be None.
 
     verbose : boolean
         will print progress
 
     Returns
     -------
-    ANTsImage
+    ANTsImage, or tuple of ANTsImage types if return_sum_image is True
 
     Example
     -------
@@ -52,11 +57,14 @@ def average_images( x, normalize=True, mask=None, imagetype=0, sum_image_thresho
     >>> avg2=ants.average_images(x1,mask=0)
 	>>> avg3=ants.average_images(x1,mask=1,normalize=True)
     """
-    import numpy as np
+    if mask is None and return_sum_image:
+        raise ValueError("return_sum_image requires a mask to be specified.")
+    if mask is not None and sum_image_threshold < 1:
+        raise ValueError("sum_image_threshold must be greater than zero")
 
     def gli( y, normalize=False ):
         if isinstance(y,str):
-            y=ants.image_read(y)
+            y=ants.image_read(y, pixeltype='float')
         if normalize:
             y=y/y.mean()
         return y
@@ -70,10 +78,10 @@ def average_images( x, normalize=True, mask=None, imagetype=0, sum_image_thresho
             biggest=sz
             biggestind=k
 
-    avg = gli( x[biggestind], False ) * 0
+    avg = gli( x[biggestind], False ) * 0. # multiply by 0. to get float avg
     scl = float( 1.0 / len(x))
     if mask is not None:
-        sumimg = gli( x[biggestind], False ) * 0
+        sumimg = gli( x[biggestind], False ) * 0.
 
     for k in range( len( x ) ):
         if verbose and k % 20 == 0:
@@ -87,14 +95,16 @@ def average_images( x, normalize=True, mask=None, imagetype=0, sum_image_thresho
                 fgmask = ants.morphology(fgmask,"close",mask)
             sumimg = sumimg + fgmask
 
-    if return_sum_image:
-        return avg * scl, sumimg
-    if mask is None:
-        avg = avg * scl
-    else:
-        nonzero = sumimg > sum_image_threshold
-        tozero = sumimg <= sum_image_threshold
+    if mask is not None:
+        nonzero = sumimg >= sum_image_threshold
+        tozero = sumimg < sum_image_threshold
         avg[nonzero] = avg[nonzero] / sumimg[nonzero]
         avg[tozero] = 0
-    return avg        
+    else:
+        avg = avg * scl
+
+    if return_sum_image:
+        return avg, sumimg
+
+    return avg
 

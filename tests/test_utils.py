@@ -1394,6 +1394,76 @@ class TestModule_scalar_rgb_vector(unittest.TestCase):
         print(ants.allclose(rgb_img, vec_img))
 
 
+class TestAverageImages(unittest.TestCase):
+    @staticmethod
+    def binary_inputs(shape):
+        # Nested solid regions are unchanged by radius-one closing and give
+        # independently known overlap counts of zero, one, two, and three.
+        arrays = []
+        for border in (2, 4, 6):
+            values = np.zeros(shape, dtype=np.uint8)
+            values[(slice(border, -border),) * len(shape)] = 1
+            arrays.append(values)
+        return [ants.from_numpy(values) for values in arrays], np.stack(arrays)
+
+    def test_return_sum_image_preserves_average(self):
+        for shape in ((20, 22), (16, 18, 20)):
+            images, values = self.binary_inputs(shape)
+            expected_overlap = values.sum(axis=0)
+            for normalize in (False, True):
+                for mask in (0, 1):
+                    with self.subTest(shape=shape, normalize=normalize, mask=mask):
+                        options = dict(normalize=normalize, mask=mask, sum_image_threshold=2)
+                        average = ants.average_images(images, **options)
+                        returned_average, overlap = ants.average_images(
+                            images, return_sum_image=True, **options)
+                        assert_same_image(returned_average, average)
+                        nptest.assert_array_equal(overlap.numpy(), expected_overlap)
+
+    def test_integer_input_returns_float_average(self):
+        for dtype in (np.uint8, np.uint32):
+            first = np.array([[0, 1, 0], [1, 0, 1]], dtype=dtype)
+            second = np.ones_like(first)
+            images = [ants.from_numpy(first), ants.from_numpy(second)]
+            for normalize in (False, True):
+                with self.subTest(dtype=dtype, normalize=normalize):
+                    average = ants.average_images(images, normalize=normalize)
+                    self.assertEqual(average.pixeltype, 'float')
+                    self.assertEqual(average.numpy().dtype, np.float32)
+                    if normalize:
+                        expected = (first / first.mean() + second / second.mean()) / 2
+                    else:
+                        expected = (first.astype(np.float32) + second) / 2
+                    nptest.assert_allclose(average.numpy(), expected)
+
+    def test_binary_mask_normalization_and_overlap_threshold(self):
+        for shape in ((20, 22), (16, 18, 20)):
+            images, values = self.binary_inputs(shape)
+            expected_overlap = values.sum(axis=0)
+            nptest.assert_array_equal(np.unique(expected_overlap), [0, 1, 2, 3])
+            for normalize in (False, True):
+                if normalize:
+                    means = values.mean(axis=tuple(range(1, values.ndim)), keepdims=True)
+                    intensity_sum = (values / means).sum(axis=0)
+                for threshold in (1, 2, 3, 4):
+                    with self.subTest(shape=shape, normalize=normalize, threshold=threshold):
+                        average, overlap = ants.average_images(
+                            images, normalize=normalize, mask=1,
+                            sum_image_threshold=threshold, return_sum_image=True)
+                        included = expected_overlap >= threshold
+                        expected = np.zeros(shape, dtype=np.float32)
+                        if normalize:
+                            expected[included] = intensity_sum[included] / expected_overlap[included]
+                        else:
+                            # Every contributing binary foreground voxel is 1,
+                            # regardless of how many images cover the location.
+                            expected[included] = 1
+                        nptest.assert_array_equal(overlap.numpy(), expected_overlap)
+                        nptest.assert_allclose(average.numpy(), expected, rtol=1e-6, atol=1e-6)
+                        nptest.assert_array_equal(average.numpy()[~included], 0)
+                        self.assertTrue(np.isfinite(average.numpy()).all())
+
+
 class TestRandom(unittest.TestCase):
     def setUp(self):
         pass
