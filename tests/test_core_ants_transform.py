@@ -418,6 +418,126 @@ class TestTransformParameterLengths(unittest.TestCase):
                     setter(values)
                     nptest.assert_allclose(getattr(tx, attribute), values)
 
+# Additional tests specifically for displacement field transforms
+class TestDisplacementFieldOps(unittest.TestCase):
+    @staticmethod
+    def field(dimension, components=None, shape=None):
+        # Build a zero field; custom vector lengths and shapes let tests
+        # construct invalid inputs without changing the shared fixture.
+        if components is None:
+            components = dimension
+        if shape is None:
+            shape = tuple(range(8, 8 + dimension))
+        return ants.from_numpy(np.zeros((*shape, components), dtype=np.float32),
+                               has_components=True)
+
+    def test_pair_operations_reject_different_dimensions(self):
+        # Mixing 2D and 3D fields must fail before native dispatch for both
+        # composition and inversion.
+        for dimension in (2, 3):
+            for operation in (ants.compose_displacement_fields, ants.invert_displacement_field):
+                with self.subTest(dimension=dimension, operation=operation):
+                    with self.assertRaisesRegex(ValueError, 'must have the same dimension'):
+                        operation(self.field(dimension), self.field(5 - dimension))
+
+    def test_pair_operations_check_both_vector_lengths(self):
+        # Check both input positions: short vectors risk invalid memory reads,
+        # while extra components would otherwise be silently discarded.
+        for dimension in (2, 3):
+            good = self.field(dimension)
+            for components in (dimension - 1, dimension + 1):
+                bad = self.field(dimension, components=components)
+                for inputs in ((bad, good), (good, bad)):
+                    for operation in (ants.compose_displacement_fields,
+                                      ants.invert_displacement_field):
+                        with self.subTest(dimension=dimension, components=components,
+                                          operation=operation, bad_first=inputs[0] is bad):
+                            with self.assertRaisesRegex(ValueError, 'one component per spatial dimension'):
+                                operation(*inputs)
+
+    def test_pair_operations_reject_different_sizes(self):
+        # Both operations require matching grids, whether the second field
+        # is smaller or larger along any individual axis.
+        for dimension in (2, 3):
+            good = self.field(dimension)
+            for axis in range(dimension):
+                for difference in (-1, 1):
+                    shape = list(good.shape)
+                    shape[axis] += difference
+                    other = self.field(dimension, shape=shape)
+                    for operation in (ants.compose_displacement_fields,
+                                      ants.invert_displacement_field):
+                        with self.subTest(dimension=dimension, axis=axis,
+                                          difference=difference, operation=operation):
+                            with self.assertRaisesRegex(ValueError, 'must have the same grid'):
+                                operation(good, other)
+
+    def test_pair_operations_reject_different_geometry(self):
+        # Equal array shapes are insufficient: shifted, rescaled, or rotated
+        # grids must not be treated as if their voxels occupy the same space.
+        for dimension in (2, 3):
+            good = self.field(dimension)
+            for property_name in ('origin', 'spacing', 'direction'):
+                other = good.clone()
+                if property_name == 'origin':
+                    other.set_origin((1.0,) + (0.0,) * (dimension - 1))
+                elif property_name == 'spacing':
+                    other.set_spacing((2.0,) + (1.0,) * (dimension - 1))
+                else:
+                    direction = np.eye(dimension)
+                    direction[:2, :2] = [[0, -1], [1, 0]]
+                    other.set_direction(direction)
+                for operation in (ants.compose_displacement_fields,
+                                  ants.invert_displacement_field):
+                    with self.subTest(dimension=dimension, property=property_name,
+                                      operation=operation):
+                        with self.assertRaisesRegex(ValueError, 'must have the same grid'):
+                            operation(good, other)
+
+    def test_dense_fitting_checks_vector_length_and_weight_region(self):
+        # Dense B-spline fitting must reject malformed vectors and weight
+        # images that do not cover the field region being read.
+        for dimension in (2, 3):
+            for components in (dimension - 1, dimension + 1):
+                with self.subTest(dimension=dimension, components=components):
+                    with self.assertRaisesRegex(ValueError, 'one component per spatial dimension'):
+                        ants.fit_bspline_displacement_field(
+                            displacement_field=self.field(dimension, components=components))
+            good = self.field(dimension)
+            for axis in range(dimension):
+                shape = list(good.shape)
+                shape[axis] -= 1
+                weights = ants.from_numpy(np.ones(shape, dtype=np.float32))
+                with self.subTest(dimension=dimension, axis=axis):
+                    with self.assertRaisesRegex(ValueError, 'buffers must contain the copied region'):
+                        ants.fit_bspline_displacement_field(
+                            displacement_field=good, displacement_weight_image=weights)
+
+    def test_composition_on_shared_rotated_grid(self):
+        # Compose a linear displacement with a constant warp on a rotated grid;
+        # the expected result is v(x) + u(x + v(x)) in physical coordinates.
+        for dimension in (2, 3):
+            shape = tuple(range(8, 8 + dimension))
+            origin = np.arange(dimension, dtype=float) + 10
+            spacing = np.arange(dimension, dtype=float) + 2
+            direction = np.eye(dimension)
+            direction[:2, :2] = [[0, -1], [1, 0]]
+            indices = np.moveaxis(np.indices(shape), 0, -1)
+            points = origin + (indices * spacing) @ direction.T
+            warp = direction @ (0.25 * spacing)
+            displacement = ants.from_numpy(
+                (0.01 * points).astype(np.float32), origin=origin,
+                spacing=spacing, direction=direction, has_components=True)
+            warping = displacement.new_image_like(
+                np.broadcast_to(warp, (*shape, dimension)).astype(np.float32).copy())
+            result = ants.compose_displacement_fields(displacement, warping)
+            expected = warp + 0.01 * (points + warp)
+            # The last voxel on each axis shifts outside the interpolation
+            # domain; compare the interior, where both fields are defined.
+            interior = (slice(None, -1),) * dimension + (slice(None),)
+            with self.subTest(dimension=dimension):
+                nptest.assert_allclose(result.numpy()[interior], expected[interior], atol=2e-6)
+
 
 if __name__ == '__main__':
     run_tests()
