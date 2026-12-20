@@ -2073,6 +2073,79 @@ class TestModule_sitk_to_ants(unittest.TestCase):
             )
 
 
+class TestNiftiTransformFallback(unittest.TestCase):
+
+    def setUp(self):
+        self.metadata = {
+            'srow_x': '1 0 0 10',
+            'srow_y': '0 1 0 20',
+            'srow_z': '0 0 1 30',
+            'sform_code': '1',
+            'qform_code': '0',
+            'pixdim[1]': '1',
+            'pixdim[2]': '1',
+            'pixdim[3]': '1',
+            'qto_xyz': np.eye(4).tolist(),
+        }
+
+    def test_sform_used_when_qform_code_is_zero(self):
+        # An uncoded qform must allow the valid sform, regardless of preference.
+        for prefer_sform in (False, True):
+            for have_qto in (False, True):
+                with self.subTest(prefer_sform=prefer_sform, have_qto=have_qto):
+                    metadata = dict(self.metadata)
+                    if not have_qto:
+                        del metadata['qto_xyz']
+                    result = ants.get_nifti_spatial_transform_from_metadata(
+                        metadata, prefer_sform=prefer_sform)
+                    self.assertEqual(result['transform_source'], 'sform')
+                    nptest.assert_allclose(result['origin'], [-10, -20, 30])
+                    nptest.assert_allclose(result['spacing'], [1, 1, 1])
+                    nptest.assert_allclose(result['direction'], np.diag([-1, -1, 1]))
+
+    def test_coded_qform_preserves_preference(self):
+        # Distinct origins reveal which transform wins when both are coded.
+        self.metadata['qform_code'] = '1'
+        for prefer_sform in (False, True):
+            with self.subTest(prefer_sform=prefer_sform):
+                result = ants.get_nifti_spatial_transform_from_metadata(
+                    self.metadata, prefer_sform=prefer_sform)
+                self.assertEqual(result['transform_source'], 'sform' if prefer_sform else 'qform')
+                nptest.assert_allclose(result['origin'], [-10, -20, 30] if prefer_sform else [0, 0, 0])
+
+    def test_other_missing_qforms_do_not_gain_fallback(self):
+        # Missing or nonzero qform codes retain their existing fallback behavior.
+        for qform_code in (None, '-1', '1'):
+            for have_qto in (False, True):
+                if qform_code == '1' and have_qto:
+                    continue
+                with self.subTest(qform_code=qform_code, have_qto=have_qto):
+                    metadata = dict(self.metadata, qform_code=qform_code)
+                    if qform_code is None:
+                        del metadata['qform_code']
+                    if not have_qto:
+                        del metadata['qto_xyz']
+                    with self.assertWarnsRegex(RuntimeWarning, 'No usable sform or qform'):
+                        self.assertIsNone(ants.get_nifti_spatial_transform_from_metadata(
+                            metadata, prefer_sform=False))
+
+    def test_uncoded_sform_is_not_used(self):
+        # A zero qform code must not admit an sform whose code is nonpositive.
+        for sform_code in ('0', '-1'):
+            with self.subTest(sform_code=sform_code):
+                metadata = dict(self.metadata, sform_code=sform_code)
+                with self.assertWarnsRegex(RuntimeWarning, 'No sform or qform present'):
+                    self.assertIsNone(ants.get_nifti_spatial_transform_from_metadata(
+                        metadata, prefer_sform=False))
+
+    def test_fallback_requires_usable_sform(self):
+        # A newly considered sform must still pass the existing spacing checks.
+        self.metadata['srow_x'] = '2 0 0 10'
+        with self.assertWarnsRegex(RuntimeWarning, 'does not match NIfTI pixdim'):
+            self.assertIsNone(ants.get_nifti_spatial_transform_from_metadata(
+                self.metadata, prefer_sform=False))
+
+
 class TestModule_nifti_utils(unittest.TestCase):
 
     @classmethod
