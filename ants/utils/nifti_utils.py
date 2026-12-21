@@ -421,9 +421,9 @@ def get_nifti_spatial_transform_from_metadata(metadata, prefer_sform=True, deshe
     # grab expected spacings from NIfTI header (pixdim)
     pixdims = _pixdims_from_metadata(metadata)
 
-    # Try sform if requested/available
+    # Try sform if preferred, or as a fallback when qform_code is explicitly zero.
     info_s = None
-    if prefer_sform and have_sform:
+    if have_sform and (prefer_sform or int(metadata.get("qform_code", -1)) == 0):
         try:
             info_s = get_nifti_sform_spatial_info(
                 metadata,
