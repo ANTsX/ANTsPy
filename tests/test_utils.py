@@ -1109,6 +1109,22 @@ class TestModule_labels_to_matrix(unittest.TestCase):
         labs = ants.kmeans_segmentation(fi, 3)["segmentation"]
         labmat = ants.labels_to_matrix(labs, mask)
 
+    def test_labels_to_matrix_missing_val(self):
+        labs = ants.from_numpy(
+            np.array([[1, 1, 2], [2, 0, 1]], dtype="float32")
+        )
+        mask = labs * 0 + 1
+        labmat = ants.labels_to_matrix(labs, mask, target_labels=[1, 2, 5])
+        self.assertTrue(np.all(np.isnan(labmat[2])))
+        self.assertEqual(labmat[0].sum(), 3)
+        self.assertEqual(labmat[1].sum(), 2)
+
+        labmat = ants.labels_to_matrix(
+            labs, mask, target_labels=[1, 2, 5], missing_val=-1
+        )
+        self.assertTrue(np.all(labmat[2] == -1))
+        self.assertEqual(labmat[0].sum(), 3)
+
 
 class TestModule_make_points_image(unittest.TestCase):
     def setUp(self):
