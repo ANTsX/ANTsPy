@@ -27,7 +27,7 @@ def labels_to_matrix(image, mask, target_labels=None, missing_val=np.nan):
     target_labels : list/tuple
         defines target regions to be returned.  if the target label does not exist 
         in the input label image, then the matrix will contain a constant value 
-        of missing_val (default None) in that row.
+        of missing_val (default NaN) in that row.
 
     missing_val : scalar
         value to use for missing label values
@@ -61,6 +61,6 @@ def labels_to_matrix(image, mask, target_labels=None, missing_val=np.nan):
         lab = float(the_labels[i])
         filler = (vec == lab).astype('float')
         if np.sum(filler) == 0:
-            filler = np.asarray([np.nan]*len(vec))
+            filler = np.full(len(vec), missing_val, dtype="float")
         labels[i,:] = filler
     return labels
