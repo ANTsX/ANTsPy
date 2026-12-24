@@ -2952,5 +2952,52 @@ class TestImageMaskingAndLabelMorphology(unittest.TestCase):
         result = ants.multi_label_morphology(image, 'MD', 1, dilation_mask=image * 0 + 1).numpy()
         np.testing.assert_array_equal(result[data != 0], data[data != 0])
 
+
+class TestModule_utils_threads(unittest.TestCase):
+    def setUp(self):
+        self.start_threads = ants.get_itk_default_num_threads()
+        self.max_threads = ants.get_itk_max_num_threads()
+        self.threader = ants.get_itk_default_threader()
+        if self.threader == 'unknown':
+            self.threader = 'pool'
+
+    def tearDown(self):
+        ants.set_itk_default_threader(self.threader)
+        ants.set_itk_max_num_threads(self.max_threads)
+        ants.set_itk_default_num_threads(self.start_threads)
+
+    def test_default_num_threads(self):
+        ants.set_itk_max_num_threads(max(3, self.max_threads))
+
+        ants.set_itk_default_num_threads(2)
+        self.assertEqual(2, ants.get_itk_default_num_threads())
+        ants.set_itk_default_num_threads(3)
+        self.assertEqual(3, ants.get_itk_default_num_threads())
+
+    def test_max_num_threads(self):
+        ants.set_itk_max_num_threads(8)
+        self.assertEqual(8, ants.get_itk_max_num_threads())
+
+        ants.set_itk_default_num_threads(5)
+        self.assertEqual(5, ants.get_itk_default_num_threads())
+
+        ants.set_itk_default_num_threads(12)
+        self.assertEqual(8, ants.get_itk_default_num_threads())
+
+        ants.set_itk_max_num_threads(4)
+        self.assertEqual(4, ants.get_itk_max_num_threads())
+        self.assertEqual(4, ants.get_itk_default_num_threads())
+
+    def test_default_threader(self):
+        ants.set_itk_default_threader('pool')
+        self.assertEqual('pool', ants.get_itk_default_threader())
+        ants.set_itk_default_threader('platform')
+        self.assertEqual('platform', ants.get_itk_default_threader())
+        ants.set_itk_default_threader('TBB')
+        self.assertEqual('TBB', ants.get_itk_default_threader())
+        ants.set_itk_default_threader('pool')
+        self.assertEqual('pool', ants.get_itk_default_threader())
+
+
 if __name__ == "__main__":
     run_tests()
