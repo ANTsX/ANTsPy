@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use ANTsPy in your research, please cite it using the metadata below."
+title: "ANTsPy"
+type: software
+authors:
+  - given-names: "Brian B."
+    family-names: "Avants"
+    email: "stnava@gmail.com"
+abstract: "A fast medical imaging analysis library in Python with algorithms for registration, segmentation, and more."
+keywords:
+  - medical-imaging
+  - neuroimaging
+  - python
+license: Apache-2.0
+version: "0.7.0"
+repository-code: "https://github.com/ANTsX/ANTsPy"
+url: "https://antspy.readthedocs.io"

@@ -124,4 +124,8 @@ You can support our work by starring the repository, citing our methods when rel
 
 ## References
 
-The main references can be found at the main [ANTs](https://github.com/ANTsX/ANTs#boilerplate-ants) repo. A Google Scholar search also reveals plenty of explanation of methods and evaluation results by [the community](https://scholar.google.com/scholar?start=0&q=advanced+normalization+tools+ants+image+registration&hl=en&as_sdt=0,40) and by [ourselves](https://scholar.google.com/scholar?hl=en&as_sdt=0%2C40&q=advanced+normalization+tools+ants+image+registration+-avants+-tustison&btnG=).
+The main references can be found at the main [ANTs](https://github.com/ANTsX/ANTs#boilerplate-ants) repo.
+
+A machine-readable citation file for ANTsPy itself is also available:
+[`CITATION.cff`](CITATION.cff) (this is what powers GitHub's
+"Cite this repository" button). A Google Scholar search also reveals plenty of explanation of methods and evaluation results by [the community](https://scholar.google.com/scholar?start=0&q=advanced+normalization+tools+ants+image+registration&hl=en&as_sdt=0,40) and by [ourselves](https://scholar.google.com/scholar?hl=en&as_sdt=0%2C40&q=advanced+normalization+tools+ants+image+registration+-avants+-tustison&btnG=).
