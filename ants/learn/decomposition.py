@@ -394,7 +394,7 @@ def eig_seg(mask, img_list, apply_segmentation_to_images=False, cthresh=0, smoot
     maskseg[maskvox] = (segids * (segmax > 1e-09))
 
     if cthresh > 0:
-        for kk in range(int(maskseg.max())):
+        for kk in range(1, int(maskseg.max()) + 1):
             timg = ants.threshold_image(maskseg, kk, kk)
             timg = ants.label_clusters(timg, cthresh)
             timg = ants.threshold_image(timg, 1, 1e15) * float(kk)
@@ -403,7 +403,7 @@ def eig_seg(mask, img_list, apply_segmentation_to_images=False, cthresh=0, smoot
     if (apply_segmentation_to_images) and (not isinstance(img_list, np.ndarray)):
         for i in range(len(img_list)):
             img = img_list[i]
-            img[maskseg != float(i)] = 0
+            img[maskseg != float(i + 1)] = 0
             img_list[i] = img
 
     return maskseg

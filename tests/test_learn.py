@@ -56,6 +56,29 @@ class TestModule_decomposition(unittest.TestCase):
                   ants.image_read(ants.get_ants_data('r85'))]
         myseg = ants.eig_seg(ants.get_mask(mylist[0]), mylist, apply_segmentation_to_images=True)
 
+    def test_eig_seg_apply_segmentation_to_images(self):
+        mask = ants.from_numpy(np.ones((8, 8), dtype='float32'))
+        first = np.ones((8, 8), dtype='float32')
+        first[:, :4] = 2
+        second = 3 - first
+        mylist = [ants.from_numpy(first), ants.from_numpy(second)]
+        myseg = ants.eig_seg(mask, mylist, apply_segmentation_to_images=True, smooth=0)
+        nptest.assert_array_equal(myseg.numpy(), np.where(first > second, 1, 2))
+        nptest.assert_array_equal(mylist[0].numpy(), np.where(first > second, first, 0))
+        nptest.assert_array_equal(mylist[1].numpy(), np.where(second > first, second, 0))
+
+    def test_eig_seg_cthresh_last_label(self):
+        mask = ants.from_numpy(np.ones((8, 8), dtype='float32'))
+        first = np.ones((8, 8), dtype='float32')
+        second = np.zeros((8, 8), dtype='float32')
+        second[:, 5:] = 2
+        second[0, 0] = 2
+        mylist = [ants.from_numpy(first), ants.from_numpy(second)]
+        myseg = ants.eig_seg(mask, mylist, cthresh=2, smooth=0)
+        expected = np.where(second > first, 2, 1)
+        expected[0, 0] = 0
+        nptest.assert_array_equal(myseg.numpy(), expected)
+
 
 if __name__ == '__main__':
     run_tests()
