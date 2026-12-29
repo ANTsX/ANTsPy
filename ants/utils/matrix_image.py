@@ -49,7 +49,8 @@ def matrix_to_timeseries(image, matrix, mask=None):
     """
 
     if mask is None:
-        mask = image[0] * 0 + 1
+        # first volume along the last (time) axis, as in timeseries_to_matrix
+        mask = ants.slice_image(image, axis=image.dimension - 1, idx=0) * 0 + 1
     temp = matrix_to_images(matrix, mask)
     newImage = ants.list_to_ndimage(image, temp)
     ants.copy_image_info(image, newImage)

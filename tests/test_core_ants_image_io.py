@@ -350,7 +350,7 @@ class TestModule_ants_image_io(unittest.TestCase):
 
 
 
-    def timeseries_to_matrix(self):
+    def test_timeseries_to_matrix(self):
         img = ants.make_image( (10,10,10,5 ) )
         mat = ants.timeseries_to_matrix( img )
 
@@ -359,6 +359,17 @@ class TestModule_ants_image_io(unittest.TestCase):
         mask[ 4:8, 4:8, 4:8 ] = 1
         mat = ants.timeseries_to_matrix( img, mask = mask )
         img2 = ants.matrix_to_timeseries( img,  mat, mask)
+
+    def test_matrix_to_timeseries_default_mask(self):
+        # With 4 time points, a first axis of length 4 gives a mask with the right
+        # number of voxels even if it is sliced along the wrong axis
+        for shape in [(5, 6, 7, 4), (4, 6, 7, 4), (5, 6, 4)]:
+            arr = np.arange(np.prod(shape), dtype='float32').reshape(shape)
+            img = ants.from_numpy(arr)
+            mat = ants.timeseries_to_matrix(img)
+            self.assertEqual(mat.shape, (shape[-1], np.prod(shape[:-1])))
+            img2 = ants.matrix_to_timeseries(img, mat)
+            nptest.assert_array_equal(img2.numpy(), arr)
 
     def test_image_header_info(self):
         # def image_header_info(filename):
